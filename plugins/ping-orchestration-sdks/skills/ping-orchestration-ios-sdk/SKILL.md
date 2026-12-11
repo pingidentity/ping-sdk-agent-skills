@@ -1,37 +1,25 @@
 ---
 name: ping-orchestration-ios-sdk
 description: >-
-  Guide for building iOS apps that integrate with the Ping Orchestration iOS SDK
-  (also referred to as the Ping Identity iOS SDK, formerly the ForgeRock iOS SDK
-  / forgerock-ios-sdk; Swift Package: `Ping/ping-ios-sdk`; modules: `PingJourney`,
-  `PingDavinci`, `PingOidc`, `PingExternalIdP`, `PingProtect`, `PingOath`, `PingLogger`,
-  `PingStorage`). Use this skill whenever the user is: (1) building any iOS app that
-  authenticates against PingOne, PingOne Advanced Identity Cloud (AIC), PingAM, or
-  DaVinci using Journey, DaVinci, or OIDC flows; (2) configuring modules (Journey,
-  DaVinci, OIDC, FIDO/passkeys, Protect, ExternalIdP, OATH, Push); (3) rendering
-  Journey callbacks or DaVinci collectors in SwiftUI; (4) troubleshooting Ping
-  authentication flows in an iOS app; (5) setting up token or session storage with
-  `KeychainStorage`; (6) scaffolding a new Xcode project for a Ping-authenticated
-  app; (7) applying Ping Identity branding to a sample app; (8) implementing OIDC
-  centralized login with `OidcWebClient`, configuring `ASWebAuthenticationSession`
-  or `SFSafariViewController`, handling browser redirects, or wiring `onOpenURL`
-  for OAuth 2.0 authorization code flows; (9) analysing a PingAM/AIC Journey export
-  JSON to identify required callbacks and generate a matching iOS sample. Invoke
-  proactively even when the user phrases it loosely — "add PingOne login to my
-  iOS app", "how do I set up Journey in Swift", "add OIDC centralized login",
-  "make this look like a Ping sample app", "use the Ping iOS SDK", "use the
-  PingSDK in my iPhone app", "integrate ping-ios-sdk", or pastes / attaches a
-  Journey export JSON.
+  Build iOS apps with the Ping Orchestration iOS SDK (formerly ForgeRock
+  forgerock-ios-sdk; Swift Package: `Ping/ping-ios-sdk`) using Journey, DaVinci,
+  or OIDC. Use for PingOne, AIC, or PingAM authentication; SwiftUI callback and
+  collector rendering; FIDO/passkeys; Protect, ExternalIdP, device binding, OATH
+  or Push MFA; KeychainStorage; OIDC centralized login and redirects; ForgeRock
+  migration; Journey export analysis; troubleshooting; and automated Xcode
+  project scaffolding and branding. Invoke proactively for requests such as
+  "add PingOne login", "use ping-ios-sdk", "add passkeys or MFA", "add OIDC
+  centralized login", "migrate from ForgeRock", or "create a Ping iOS sample".
 license: MIT
 metadata:
   author: Ping Identity
   version: "1.0.0"
-compatibility:
-  mcp:
-    - xcodebuildmcp  # required for Xcode project scaffolding (see assets/project-scaffolding.md)
+compatibility: "XcodeBuildMCP is required for automated Xcode project scaffolding (see assets/project-scaffolding.md)."
 ---
 
 ## Skill Parameters
+
+For Journey inquiry and manipulation, use the AIC Remote MCP Server when available; otherwise, use local manifests and Journey exports.
 
 This skill accepts an optional argument string when invoked as `/ping-orchestration-ios-sdk <args>`.
 
@@ -56,9 +44,13 @@ Options:
 - **C** → display the reference guide from "Ping SDK for iOS — Integration Guide" onward. Stop.
 - **D** → follow-up free-text question, then route accordingly.
 
-**Step W1b — Journey export offer** (options A and B only).
+**Step W1b — Manifest / Journey export check** (options A and B only).
 
-Ask:
+First, silently check for `.ping/journey-manifest.*.json` in the working directory. If found:
+- Load the manifest. Pre-populate `journeyName`, `serverUrl`, `realm`, `cookieName` (from `sessionCookieName`), and `callbackTier` (from `recommendedCallbackTier`) without asking.
+- Skip the journey export offer below and proceed directly to Step W2.
+
+If no manifest is found, ask:
 > "Do you have a Journey export JSON file? If so, paste it or attach it and I'll analyse it to generate a sample that handles exactly the callbacks your Journey uses."
 
 - If provided: run Section 13 (Journey Export Analysis) before Step W2. Pre-populate `journeyName`, `callbackTier`, and `serverUrl` from the analysis results.
@@ -86,7 +78,7 @@ First determine `flowType` if not already known, then ask only the parameters re
 |---|---|---|---|
 | `serverUrl` | Yes | — | PingAM/AIC server base URL (no trailing `/`) |
 | `realm` | No | `alpha` | Authentication realm |
-| `cookieName` | No | `iPlanetDirectoryPro` | Session cookie name |
+| `cookieName` | No | `iPlanetDirectoryPro` | Session cookie name — **tenant-specific**; confirm from AIC Native Console → Access Management → `<realm>` → Authentication → Settings → Core → Cookie Name, or read from the Journey Node Manifest's `sessionCookieName` field |
 | `journeyName` | No | `Login` | Journey tree name |
 | `callbackTier` | Yes | — | `basic`, `standard`, or `full` (see Section 12) |
 
@@ -125,16 +117,21 @@ Present `callbackTier` options (Journey and DaVinci only):
 | `create-sample` | `create-sample "<description>"` | Generate a complete runnable sample app |
 | `app-name` | `app-name "<name>"` | Set the app name. Defaults to `"MyApp"` if omitted. |
 | `output-path` | `output-path "<path>"` | Write files to disk. If omitted, print inline. |
+| `--manifest` | `--manifest "<path>"` | Path to a Journey Node Manifest JSON (`.ping/journey-manifest.<Name>.json`). When provided, `callbackUnion` and per-node `emitsCallbacks` in the manifest drive callback/collector view generation — overrides tier inference. |
 
 ### `create-sample "<description>"`
 
 1. **Analyse** the description — identify flow type(s), modules, and implied screens.
-2. **Journey export offer** — if the flow type is `journey` (or could be), ask:
+2. **Journey manifest check** — if the flow type is `journey` (or could be) and no `--manifest` arg was given:
+   - Look for `.ping/journey-manifest.*.json` in the working directory.
+   - If found, load it. Use `callbackUnion` as the authoritative callback list. Set `callbackTier` from `recommendedCallbackTier`, `cookieName` from `sessionCookieName`, `serverUrl` and `realm` from the manifest. Do **not** infer callbacks from node type names.
+   - If not found, continue and emit a warning after collecting parameters: *"No Journey Node Manifest found — callback generation is tier-based, not ground truth. Run `/ping-orchestration` to produce a manifest for an exact match."*
+3. **Journey export offer** — if the flow type is `journey`, no manifest was loaded, and the user has not provided an export, ask:
    > "Do you have a Journey export JSON? I can analyse it and tailor the sample to exactly the callbacks your Journey uses."
    If provided, run Section 13 before proceeding. Use its output to determine `callbackTier` and screens.
-3. **Ask one clarifying question** only if the flow type is genuinely ambiguous. Collect required parameters for the detected flow type (see W2 table) in a single `AskUserQuestion` with an explicit "I can use placeholders" option.
-4. **Resolve the app name** from `app-name` or use `"MyApp"`.
-5. **Generate** using the template files in `assets/`. Substitute all `PLACEHOLDER_*` tokens (see table below). Use `@Observable @MainActor` ViewModels — never `ObservableObject`/`@Published`. Apply Ping Identity branding (Section 11).
+4. **Ask one clarifying question** only if the flow type is genuinely ambiguous. Collect required parameters for the detected flow type (see W2 table) in a single `AskUserQuestion` with an explicit "I can use placeholders" option.
+5. **Resolve the app name** from `app-name` or use `"MyApp"`.
+6. **Generate** using the template files in `assets/`. Substitute all `PLACEHOLDER_*` tokens (see table below). Use `@Observable @MainActor` ViewModels — never `ObservableObject`/`@Published`. Apply Ping Identity branding (Section 11).
 
    **OIDC Web flow** — read and substitute:
    `App.swift.oidc.template`, `AppOidc.swift.template`, `OidcLoginViewModel.swift.template`, `ContentView.swift.oidc.template`, `LoginView.swift.oidc.template`, `AuthenticatedView.swift.oidc.template`, `Theme.swift.template`
@@ -159,7 +156,7 @@ Present `callbackTier` options (Journey and DaVinci only):
 
    In `CollectorNodeView.swift.davinci.template`, replace `// PLACEHOLDER_COLLECTOR_CASES` with the appropriate `switch` cases for the tier, and replace `// PLACEHOLDER_TIER_IMPORTS` and `// PLACEHOLDER_SELF_ADVANCING_TYPES` accordingly.
 
-6. **Deliver:**
+7. **Deliver:**
    - With `output-path`: read `assets/project-scaffolding.md` and follow Steps 0–G exactly. For SPM products per flow type, see Step C in that document.
    - Without `output-path`: print every file inline with a `// --- <Filename>.swift ---` header.
 
