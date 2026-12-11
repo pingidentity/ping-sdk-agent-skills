@@ -9,6 +9,7 @@ import PingOrchestrate
 import PingJourney
 
 struct ContentView: View {
+    @Binding var resumeURL: URL?
     @State private var journeyLoginViewModel = JourneyLoginViewModel()
 
     var body: some View {
@@ -28,12 +29,13 @@ struct ContentView: View {
                     onNext: {}
                 )
             case let errorNode as ErrorNode:
-                // ErrorNode has no continueNode in SDK 2.x — show the message and offer restart
+                // Retry reveals the form retained by the view model; it does not resubmit automatically.
                 LoginView(
                     continueNode: nil,
                     isLoading: journeyLoginViewModel.isLoading,
                     errorMessage: errorNode.message.isEmpty ? "An error occurred." : errorNode.message,
                     onStart: { Task { await journeyLoginViewModel.start() } },
+                    onRetry: { Task { await journeyLoginViewModel.retry() } },
                     onNext: {}
                 )
             case let continueNode as ContinueNode:
@@ -42,7 +44,13 @@ struct ContentView: View {
                     isLoading: journeyLoginViewModel.isLoading,
                     errorMessage: nil,
                     onStart: { Task { await journeyLoginViewModel.start() } },
-                    onNext: { Task { await journeyLoginViewModel.next(continueNode: continueNode) } }
+                    onNext: { Task { await journeyLoginViewModel.next(continueNode: continueNode) } },
+                    onRefresh: { journeyLoginViewModel.refresh() },
+                    resumeURL: resumeURL,
+                    onResume: { url in
+                        resumeURL = nil
+                        Task { await journeyLoginViewModel.resume(url) }
+                    }
                 )
             default:
                 LoginView(

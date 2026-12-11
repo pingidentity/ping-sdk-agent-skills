@@ -1,0 +1,45 @@
+/*
+ * RichTextBuilder.swift — renders SDK-provided rich content.
+ */
+
+import SwiftUI
+import PingDavinci
+
+enum RichTextBuilder {
+    static func build(from richContent: RichContent) -> AttributedString {
+        var result = AttributedString()
+        var remaining = richContent.content[richContent.content.startIndex...]
+
+        while let openRange = remaining.range(of: "{{") {
+            result.append(AttributedString(String(remaining[..<openRange.lowerBound])))
+
+            guard let closeRange = remaining[openRange.upperBound...].range(of: "}}") else {
+                result.append(AttributedString(String(remaining[openRange.lowerBound...])))
+                remaining = remaining[remaining.endIndex...]
+                break
+            }
+
+            let key = String(remaining[openRange.upperBound..<closeRange.lowerBound])
+            if let replacement = richContent.replacements[key] {
+                var text = AttributedString(replacement.value)
+                if replacement.type == "link",
+                   let href = replacement.href,
+                   let url = URL(string: href),
+                   let scheme = url.scheme?.lowercased(),
+                   scheme == "http" || scheme == "https" {
+                    text.link = url
+                    text.foregroundColor = .pingRed
+                }
+                result.append(text)
+            } else {
+                result.append(AttributedString("{{\(key)}}"))
+            }
+            remaining = remaining[closeRange.upperBound...]
+        }
+
+        if !remaining.isEmpty {
+            result.append(AttributedString(String(remaining)))
+        }
+        return result
+    }
+}

@@ -1,7 +1,8 @@
 /*
  * DeviceProfileCallbackView.swift — Journey Standard tier
  *
- * Self-advancing: calls `.collect()` (NOT `.getData()`), then onNext.
+ * Link PingDeviceProfile explicitly. Advance only after successful collection:
+ * collect() writes no client-error payload when it fails.
  */
 
 import SwiftUI
@@ -13,18 +14,25 @@ struct DeviceProfileCallbackView: View {
     let onNext: () -> Void
 
     @State private var task: Task<Void, Never>?
+    @State private var errorMessage: String?
 
     var body: some View {
         VStack(spacing: 16) {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .scaleEffect(1.2)
-                .tint(.pingRed)
-            Text("Gathering device profile…")
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
+            if let errorMessage {
+                ErrorMessageView(message: errorMessage)
+                Button("Retry") { startCollection() }
+                    .buttonStyle(PingPrimaryButtonStyle())
+            } else {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .scaleEffect(1.2)
+                    .tint(.pingRed)
+                Text("Gathering device profile…")
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .padding()
         .onAppear { startCollection() }
         .onDisappear { task?.cancel() }
@@ -32,9 +40,15 @@ struct DeviceProfileCallbackView: View {
 
     private func startCollection() {
         guard task == nil else { return }
+        errorMessage = nil
         task = Task { @MainActor in
-            _ = await callback.collect()
-            if !Task.isCancelled { onNext() }
+            switch await callback.collect() {
+            case .success:
+                if !Task.isCancelled { onNext() }
+            case .failure(let error):
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
+            }
+            task = nil
         }
     }
 }

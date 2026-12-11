@@ -33,6 +33,7 @@ struct PhoneNumberCollectorView: View {
     ]
 
     @State private var phoneText: String = ""
+    @State private var extensionText: String = ""
     @State private var selectedDialCode: String = "+1"
     @State private var isValid: Bool = true
 
@@ -72,10 +73,23 @@ struct PhoneNumberCollectorView: View {
                         RoundedRectangle(cornerRadius: 8)
                             .stroke(isValid ? Color.pingTextField : Color.red, lineWidth: 1)
                     )
-                    .onAppear { phoneText = field.phoneNumber }
+                    .onAppear {
+                        phoneText = field.phoneNumber
+                        extensionText = field.`extension`
+                    }
                     .onChange(of: phoneText) { _, newValue in
                         field.phoneNumber = newValue
                         isValid = field.validate().isEmpty
+                        onRefresh()
+                    }
+            }
+
+            if field.showExtension {
+                TextField(field.extensionLabel.isEmpty ? "Extension" : field.extensionLabel, text: $extensionText)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: extensionText) { _, newValue in
+                        field.`extension` = newValue
                         onRefresh()
                     }
             }

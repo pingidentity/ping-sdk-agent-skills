@@ -202,8 +202,10 @@ Use the project's standard build command. If `AGENTS.md` specifies one, prefer t
 |----------|------------------------------------|
 | Android | `./gradlew assembleDebug` (or `./gradlew :app:assembleDebug`) |
 | iOS (SPM) | `xcodebuild -scheme <scheme> -destination 'generic/platform=iOS Simulator' build` |
-| iOS (CocoaPods) | `pod install` then `xcodebuild -workspace <name>.xcworkspace -scheme <scheme> build` |
+| iOS (CocoaPods, legacy project only) | `pod install` then `xcodebuild -workspace <name>.xcworkspace -scheme <scheme> build` |
 | JavaScript | Detect via `package.json` — `npm run build`, `pnpm build`, or `yarn build` depending on lockfile |
+
+The Ping iOS SDK is distributed through Swift Package Manager only. Use the CocoaPods row for the Phase 3 baseline build of the legacy project. A CocoaPods project being migrated must remove the ForgeRock pods and add the `ping-ios-sdk` package, so verify it afterwards with the SPM row.
 
 Always confirm the exact command with the developer if the project deviates. For iOS, the scheme and destination vary per project; ask before the first build.
 

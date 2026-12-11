@@ -1,0 +1,91 @@
+/*
+ * MobilePairingCollectorView.swift — DaVinci Full tier
+ * Requires the public PingOne Mobile SDK through the PingOneMFA product.
+ */
+
+import SwiftUI
+import PingOneMFA
+
+struct MobilePairingCollectorView: View {
+    let collector: MobilePairingCollector
+    let onNext: (Bool) -> Void
+
+    @State private var selectedRegion: Geo?
+    @State private var errorMessage: String?
+    @State private var isPairing = false
+    @State private var canContinueWithOutcome = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if isPairing {
+                ProgressView()
+                Text("Pairing your device…")
+            } else if canContinueWithOutcome {
+                if let errorMessage {
+                    ErrorMessageView(message: errorMessage)
+                } else {
+                    Text("Pairing successful")
+                }
+                Button("Continue") { onNext(false) }
+                    .buttonStyle(PingPrimaryButtonStyle())
+            } else {
+                Text("Select the region for your PingOne environment before pairing.")
+                Menu(selectedRegion.map(regionName) ?? "Select environment region") {
+                    Button("North America") { selectedRegion = .northAmerica }
+                    Button("Europe") { selectedRegion = .europe }
+                    Button("Australia") { selectedRegion = .australia }
+                    Button("Canada") { selectedRegion = .canada }
+                    Button("Singapore") { selectedRegion = .singapore }
+                }
+                if let errorMessage {
+                    ErrorMessageView(message: errorMessage)
+                }
+                Button("Pair device") {
+                    guard let selectedRegion else {
+                        errorMessage = "Select your PingOne environment region."
+                        return
+                    }
+                    Task { await pair(in: selectedRegion) }
+                }
+                .buttonStyle(PingPrimaryButtonStyle())
+            }
+            Button("Cancel pairing") {
+                collector.cancel(message: "User canceled the pairing flow")
+                onNext(false)
+            }
+            .disabled(isPairing)
+        }
+        // The DaVinci engine calls close() during node teardown; calling it here would clear the payload.
+    }
+
+    private func pair(in region: Geo) async {
+        guard !isPairing else { return }
+        isPairing = true
+        errorMessage = nil
+        canContinueWithOutcome = false
+        defer { isPairing = false }
+        do {
+            try await PingOneMFA.initialize(geo: region)
+        } catch {
+            errorMessage = "Initialization failed: \(error.localizedDescription). Check the selected region and try again, or cancel pairing."
+            return
+        }
+        switch await collector.collect() {
+        case .success:
+            canContinueWithOutcome = true
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+            canContinueWithOutcome = true
+        }
+    }
+
+    private func regionName(_ region: Geo) -> String {
+        switch region {
+        case .northAmerica: return "North America"
+        case .europe: return "Europe"
+        case .australia: return "Australia"
+        case .canada: return "Canada"
+        case .singapore: return "Singapore"
+        }
+    }
+}

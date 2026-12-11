@@ -10,7 +10,9 @@ import PingOidc
 import PingOrchestrate
 import PingDavinci
 import PingDavinciPlugin
+// PLACEHOLDER_SOCIAL_IDP_IMPORT_BEGIN
 import PingExternalIdP
+// PLACEHOLDER_SOCIAL_IDP_IMPORT_END
 
 @Observable
 @MainActor
@@ -33,27 +35,41 @@ final class DaVinciLoginViewModel {
         node = await AppDaVinci.shared.davinci.start()
     }
 
-    func next(continueNode: ContinueNode) async {
+    func next(continueNode: ContinueNode, validate: Bool = true) async {
         // Skip server round-trip if any validated collector is invalid.
-        if recomputeShouldValidate(node: continueNode) { return }
+        if validate, recomputeShouldValidate(node: continueNode) { return }
 
         isLoading = true
         defer { isLoading = false }
         node = await continueNode.next()
     }
 
-    /// Recompute validation state. Returns true when local validation found errors
-    /// (so the UI should highlight them and the agent should NOT call next()).
+    /// True when an error needs a new flow rather than its retained form.
+    /// An exhausted polling form auto-submits if rendered again.
+    func timeoutRetryShouldRestart(_ errorNode: ErrorNode) -> Bool {
+        guard errorNode.input["code"] as? String == "timedOut",
+              let continueNode = errorNode.continueNode else { return true }
+        return continueNode.collectors.contains { $0 is PollingCollector }
+    }
+
+    func retryRecoverableTimeout(_ errorNode: ErrorNode) {
+        guard !timeoutRetryShouldRestart(errorNode) else { return }
+        node = errorNode.continueNode
+    }
+
+    /// Returns true when any collector is invalid, so the UI can highlight it and next() is not called.
     func recomputeShouldValidate(node: ContinueNode) -> Bool {
         var anyInvalid = false
         for collector in node.collectors {
+            // PLACEHOLDER_SOCIAL_IDP_VALIDATION_BEGIN
             // Social collectors with a resume request must not be locally validated.
             if let socialCollector = collector as? IdpCollector,
                socialCollector.resumeRequest != nil {
                 shouldValidate = false
                 return false
             }
-            if let validated = collector as? ValidatedCollector,
+            // PLACEHOLDER_SOCIAL_IDP_VALIDATION_END
+            if let validated = collector as? any Validator,
                !validated.validate().isEmpty {
                 anyInvalid = true
             }
@@ -70,7 +86,7 @@ final class DaVinciLoginViewModel {
     }
 
     func loadUserInfo() async {
-        guard let user = await AppDaVinci.shared.davinci.user() else {
+        guard let user = await AppDaVinci.shared.davinci.daVinciUser() else {
             userInfoError = "No active session."
             return
         }
@@ -87,8 +103,8 @@ final class DaVinciLoginViewModel {
     }
 
     func signOut() async {
-        if let user = await AppDaVinci.shared.davinci.user() {
-            await user.revoke()
+        if let user = await AppDaVinci.shared.davinci.daVinciUser() {
+            await user.logout()
         }
         node = nil
         userInfo = [:]

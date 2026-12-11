@@ -8,9 +8,9 @@ Read this file when `output-path` is provided in a `create-sample` invocation or
 
 Before Step A, decide which of three scaffolding paths to take:
 
-1. **MCP tools loaded.** Look for any tool whose name starts with `mcp__xcodebuildmcp__` in the available-tools list. If present → MCP path (Step A onward, using `mcp__xcodebuildmcp__*` calls).
+1. **The specific scaffolding MCP tool is loaded.** Look for `mcp__xcodebuildmcp__scaffold_ios_project`, not just any tool whose name starts with `mcp__xcodebuildmcp__`. Having other MCP tools is not proof of scaffolding support. If that tool is absent → use the CLI path instead of guessing an MCP call.
 
-2. **MCP tools absent but `xcodebuildmcp` CLI installed.** Check with `which xcodebuildmcp || command -v xcodebuildmcp`. If found → **CLI fallback path**. The same scaffolder is callable as a shell command:
+2. **Scaffolding MCP tool absent but `xcodebuildmcp` CLI installed.** Check with `which xcodebuildmcp || command -v xcodebuildmcp`. If found → **CLI fallback path**. The same scaffolder is callable as a shell command:
    ```bash
    xcodebuildmcp project-scaffolding scaffold-ios \
      --project-name "<AppName>" \
@@ -27,7 +27,7 @@ Before Step A, decide which of three scaffolding paths to take:
    > - **Flat layout** (MCP-style): `<AppName>.xcodeproj` + `<AppName>/` source dir as siblings. Proceed with Step B as written.
    > - **Workspace + SPM package layout** (common with CLI): `<AppName>.xcworkspace` + `<AppName>Package/` as siblings. Use **Step B-Workspace** below instead of Step B.
 
-3. **Neither MCP tools nor CLI.** Ask the user with `AskUserQuestion`:
+3. **Neither the scaffolding MCP tool nor CLI.** Ask the user with `AskUserQuestion`:
 
    - **Install XcodeBuildMCP (recommended)** — guide the user to install once, then re-run. Run from a fresh terminal:
      ```bash
@@ -105,9 +105,9 @@ require 'fileutils'
 APP        = "<AppName>"
 BUNDLE_ID  = "com.example.<appname-lowercase>"
 OUTPUT     = File.expand_path("<output-path>")
-PROJECT_DIR = File.join(OUTPUT, APP)
-SOURCE_DIR  = File.join(PROJECT_DIR, APP)
-CONFIG_DIR  = File.join(PROJECT_DIR, "Config")
+PROJECT_DIR = OUTPUT
+SOURCE_DIR  = File.join(OUTPUT, APP)
+CONFIG_DIR  = File.join(OUTPUT, "Config")
 
 FileUtils.mkdir_p([SOURCE_DIR, CONFIG_DIR])
 
@@ -158,17 +158,30 @@ After this script runs, the project layout matches what XcodeBuildMCP would have
 
 Fallback **Step E replacement** — instead of `mcp__xcodebuildmcp__resolve_package_dependencies`, run:
 ```bash
-xcodebuild -resolvePackageDependencies \
-  -project "<output-path>/<AppName>.xcodeproj" \
-  -scheme "<AppName>"
+if [ -d "<output-path>/<AppName>.xcworkspace" ]; then
+  xcodebuild -resolvePackageDependencies \
+    -workspace "<output-path>/<AppName>.xcworkspace" \
+    -scheme "<AppName>"
+else
+  xcodebuild -resolvePackageDependencies \
+    -project "<output-path>/<AppName>.xcodeproj" \
+    -scheme "<AppName>"
+fi
 ```
 
 Fallback **Step G replacement** (see Step G for dynamic simulator detection):
 ```bash
-xcodebuild build \
-  -project "<output-path>/<AppName>.xcodeproj" \
-  -scheme "<AppName>" \
-  -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
+if [ -d "<output-path>/<AppName>.xcworkspace" ]; then
+  xcodebuild build \
+    -workspace "<output-path>/<AppName>.xcworkspace" \
+    -scheme "<AppName>" \
+    -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
+else
+  xcodebuild build \
+    -project "<output-path>/<AppName>.xcodeproj" \
+    -scheme "<AppName>" \
+    -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
+fi
 ```
 
 ---
@@ -206,26 +219,11 @@ Use this step **only** when `ls <output-path>` shows `<AppName>.xcworkspace` and
    rm -f  "<output-path>/<AppName>/<AppName>App.swift"
    ```
 
-2. Open `<output-path>/<AppName>.xcodeproj` (embedded in the workspace) in `add_spm_deps.rb` — the xcodeproj gem opens the `.xcodeproj`, not the `.xcworkspace`. Skip the local-feature-product removal loop (already gone). Add `ping-ios-sdk` as in Step C.
+2. In Step C, open `<output-path>/<AppName>.xcodeproj` (embedded in the workspace) in `add_spm_deps.rb` — the xcodeproj gem opens the `.xcodeproj`, not the `.xcworkspace`. Skip the local-feature-product removal loop because its wrapper package has already been deleted. Add `ping-ios-sdk` and selected products exactly as in Step C.
 
-3. Assets live in the app target (`<output-path>/<AppName>/Assets.xcassets/`), **not** in a package. Copy the logo there:
-   ```bash
-   DEST="<output-path>/<AppName>/Assets.xcassets/Logo.imageset"
-   mkdir -p "$DEST"
-   cp "$SKILL_ASSETS/Logo.imageset/Ping Identity Logo.png" "$DEST/"
-   cp "$SKILL_ASSETS/Logo.imageset/Contents.json" "$DEST/"
-   ```
-   Reference with `Image("Logo")` — not `Image("Logo", bundle: .module)`.
+3. Assets live in the app target (`<output-path>/<AppName>/Assets.xcassets/`), **not** in a package. In Step F, resolve `SKILL_ASSETS` and copy the logo to that app-target asset catalog as documented there. Reference it with `Image("Logo")`, not `Image("Logo", bundle: .module)`.
 
-4. Resolve and build against the workspace:
-   ```bash
-   xcodebuild -resolvePackageDependencies -workspace "<output-path>/<AppName>.xcworkspace" -scheme "<AppName>"
-   xcodebuild build -workspace "<output-path>/<AppName>.xcworkspace" -scheme "<AppName>" \
-     -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
-   ```
-   If resolution fails with `safe.bareRepository is 'explicit'`, see the SPM pitfall in `references/common-pitfalls.md`.
-
-After these steps, continue with **Step F** (write Swift source files to `<output-path>/<AppName>/`) as normal.
+Workspace adaptation ends here. Continue with **Step C**, then follow the normal **C → D → E → F → G** sequence: add dependencies, run Step D's OIDC/native-provider/Recognize xcconfig and entitlement configuration, resolve packages in Step E (using `.xcworkspace` when present), write Swift sources and logo in Step F, and build in Step G. Do not resolve or build during this adaptation. If Step E resolution fails with `safe.bareRepository is 'explicit'`, see the SPM pitfall in `references/common-pitfalls.md`.
 
 ---
 
@@ -239,8 +237,8 @@ The script must:
    - The reference from every target's `packageProductDependencies` array (app target AND UITests target)
    - The corresponding `PBXBuildFile` entry from each target's frameworks build phase
    - The standalone `XCSwiftPackageProductDependency` block itself
-3. Add the remote `ping-ios-sdk` package (`https://github.com/ForgeRock/ping-ios-sdk`, `upToNextMajorVersion >= 2.0.0`)
-4. Link **only the products the flow actually needs** (see flow-specific lists in SKILL.md Section C or the tier table)
+3. Add the remote `ping-ios-sdk` package (`https://github.com/ForgeRock/ping-ios-sdk`, `upToNextMajorVersion >= 2.3.0`)
+4. Link **only the products the flow actually needs** (the base list plus the selected capability manifest expansion below)
 5. Save the project
 
 After running the script, **immediately verify with a dry build**:
@@ -255,17 +253,21 @@ grep -n "<AppName>Feature" <output-path>/<AppName>.xcodeproj/project.pbxproj
 ```
 Every printed line must be deleted. Common straggler: standalone `XCSwiftPackageProductDependency` blocks at the end of the object table.
 
-**Flow-specific product lists — choose based on `flowType` and `callbackTier`:**
+**Flow products and manifest expansion:**
 
-| Flow + Tier | Products to link |
+Start with the base products for the flow:
+
+| Flow | Base products to link |
 |---|---|
-| Journey — Basic | `PingJourney`, `PingOidc`, `PingOrchestrate`, `PingLogger`, `PingJourneyPlugin` |
-| Journey — Standard | `PingJourney`, `PingOidc`, `PingOrchestrate`, `PingLogger`, `PingJourneyPlugin`, `PingFido`, `PingProtect`, `PingBinding`, `PingDeviceProfile`, `PingExternalIdP` |
-| Journey — Full fat | Everything in Standard + `PingReCaptchaEnterprise`, `PingExternalIdPApple`, `PingExternalIdPFacebook`, `PingExternalIdPGoogle` |
-| OIDC Web (any tier) | `PingOidc`, `PingBrowser`, `PingStorage`, `PingLogger` |
-| DaVinci — Basic | `PingDavinci`, `PingDavinciPlugin`, `PingOidc`, `PingOrchestrate`, `PingLogger` |
-| DaVinci — Standard | `PingDavinci`, `PingDavinciPlugin`, `PingOidc`, `PingOrchestrate`, `PingLogger`, `PingFido`, `PingProtect` |
-| DaVinci — Full fat | Everything in DaVinci Standard + `PingExternalIdP`, `PingExternalIdPApple`, `PingExternalIdPFacebook`, `PingExternalIdPGoogle` |
+| Journey | `PingJourney`, `PingOidc`, `PingOrchestrate`, `PingLogger`, `PingJourneyPlugin`, `PingStorage` |
+| OIDC Web | `PingOidc`, `PingBrowser`, `PingStorage`, `PingLogger` |
+| DaVinci | `PingDavinci`, `PingDavinciPlugin`, `PingOidc`, `PingOrchestrate`, `PingLogger`, `PingStorage` |
+
+For Journey or DaVinci, load `assets/sdk-capabilities.json` and **expand tiers by rank from the manifest**: `basic` < `standard` < `full`. Union the `products` arrays of every selected capability into the base products. An exact Journey Node Manifest or export-analysis callback set selects only matching `type` entries instead of the tier closure. Never add products solely for higher-tier or unselected types.
+
+Also insert each selected entry's `imports` into its flow dispatcher, copy its `template` and `supportTemplates`, generate cases by `type`, derive self-advancing checks from `selfAdvancing`, and satisfy every `requires` item. For example, `DeviceProfileCallback` always adds the explicit `PingDeviceProfile` dependency; `IdpCollector` adds browser handling and its External IdP/browser products.
+
+**Recognize add-on** (Journey flows only): manifest/export names trigger the Step W2b gate but never override it. Include Recognize only when gate completion produced `recognize = true`; `recognize = false` means no views, cases, imports, `PingRecognize` product, or camera setting. General opt-in or gated wire-level `PingOneRecognizeCallback` selects both concrete manifest `addon` entries; an exact concrete-only set keeps only the named entry. `PingRecognize` exists only where the Registry credential is set up — see `references/recognize.md`. If package resolution fails after adding it, use that file's Troubleshooting table; do not ask the user for the credential.
 
 **SPM build_file wiring note:** Use `build_file.product_ref = dep` (not `build_file.file_ref = dep`) when wiring SPM product dependencies to a build phase.
 
@@ -279,36 +281,119 @@ IPHONEOS_DEPLOYMENT_TARGET = 18.0
 INFOPLIST_KEY_NSFaceIDUsageDescription = This app uses Face ID for biometric authentication.
 ```
 
+When `recognize = true`, also append the camera permission the Recognize ceremony needs (without it the app crashes when the camera opens):
+```
+INFOPLIST_KEY_NSCameraUsageDescription = This app uses the camera to verify your face.
+```
+
 **Do NOT add `INFOPLIST_KEY_CFBundleURLTypes[0].CFBundleURLSchemes[0]` to xcconfig** — the `[0]` array-subscript syntax produces `error: expected to find '=' in macro condition` at build time. Also, never write a hand-authored `Info.plist` — `PBXFileSystemSynchronizedRootGroup` auto-includes it and you'll get `error: Multiple commands produce Info.plist`.
 
-**For OIDC Web flows** — register the URL scheme by setting the build setting directly on each `XCBuildConfiguration`. Write `<output-path>/add_url_scheme.rb` and run it:
+**For OIDC Web flows** — branch on both `redirectUri` and `browserType`:
+
+- A custom scheme needs `INFOPLIST_KEY_CFBundleURLTypes_0_CFBundleURLSchemes_0` on every build configuration. `.sfViewController` and `.nativeBrowserApp` also retain the `OpenURLMonitor` template block; both auth-session types receive the callback directly and do not.
+- An HTTPS URI must have a host. `.authSession` and `.ephemeralAuthSession` need `webcredentials:<host>` and iOS 17.4+ / macOS 14.4+ for `ASWebAuthenticationSession.Callback.https`. They do not use `OpenURLMonitor`.
+- HTTPS with `.sfViewController` or `.nativeBrowserApp` needs `applinks:<host>` and the `OpenURLMonitor` template block. The monitor filters by **scheme only**, not host/path. Native browser mode additionally retains scene-phase activation handling.
+- Do not register `https` as a custom URL scheme. The HTTPS host must serve the association file required by the selected associated-domain service.
+
+Use the existing `<output-path>/Config/<AppName>.entitlements` and generated Info build settings. Do not create an `Info.plist`. Write `<output-path>/configure_oidc_redirect.rb` and run it:
 
 ```ruby
 require 'xcodeproj'
+require 'uri'
+require 'rexml/document'
 
-PROJECT  = "<output-path>/<AppName>.xcodeproj"
-TARGET   = "<AppName>"
-SCHEME   = "<urlscheme>"   # the part of redirectUri before "://"
+PROJECT       = "<output-path>/<AppName>.xcodeproj"
+TARGET        = "<AppName>"
+ENTITLEMENTS  = "<output-path>/Config/<AppName>.entitlements"
+REDIRECT_URI  = "<redirectUri>"
+BROWSER_TYPE  = "<authSession|ephemeralAuthSession|sfViewController|nativeBrowserApp>"
+
+uri = URI.parse(REDIRECT_URI)
+abort("redirectUri must have a scheme") if uri.scheme.to_s.empty?
+abort("HTTP redirects are unsupported; use HTTPS or a custom scheme") if uri.scheme == "http"
+abort("HTTPS redirectUri must have a host") if uri.scheme == "https" && uri.host.to_s.empty?
+browser_types = %w[authSession ephemeralAuthSession sfViewController nativeBrowserApp]
+abort("Unknown browserType") unless browser_types.include?(BROWSER_TYPE)
 
 project = Xcodeproj::Project.open(PROJECT)
-target  = project.targets.find { |t| t.name == TARGET } or abort("Target #{TARGET} not found")
-
-target.build_configurations.each do |config|
-  config.build_settings['INFOPLIST_KEY_CFBundleURLTypes_0_CFBundleURLSchemes_0'] = SCHEME
+target = project.targets.find { |item| item.name == TARGET } or abort("Target #{TARGET} not found")
+if uri.scheme != "https"
+  target.build_configurations.each do |config|
+    config.build_settings['INFOPLIST_KEY_CFBundleURLTypes_0_CFBundleURLSchemes_0'] = uri.scheme
+  end
+  project.save
+else
+  service = %w[authSession ephemeralAuthSession].include?(BROWSER_TYPE) ? "webcredentials" : "applinks"
+  domain = "#{service}:#{uri.host}"
+  document = REXML::Document.new(File.read(ENTITLEMENTS))
+  dictionary = document.root.elements['dict']
+  elements = dictionary.children.select { |node| node.is_a?(REXML::Element) }
+  key_index = elements.index do |node|
+    node.name == 'key' && node.text == 'com.apple.developer.associated-domains'
+  end
+  if key_index
+    domains = elements[key_index + 1]
+    abort("Associated-domains entitlement must contain an array") unless domains&.name == 'array'
+  else
+    dictionary.add_element('key').text = 'com.apple.developer.associated-domains'
+    domains = dictionary.add_element('array')
+  end
+  unless domains.elements.to_a('string').any? { |node| node.text == domain }
+    domains.add_element('string').text = domain
+  end
+  formatter = REXML::Formatters::Pretty.new(2)
+  formatter.compact = true
+  File.open(ENTITLEMENTS, 'w') { |file| formatter.write(document, file) }
 end
+```
 
+When substituting the OIDC app-entry template, retain URL forwarding only for Safari/native browser modes, retain native activation only for `.nativeBrowserApp`, and retain `import PingBrowser` if either block remains. See the OIDC generation markers in `SKILL.md`.
+
+**For Full Journey or DaVinci native social login**, collect the provider console values in `SKILL.md` before project generation. Substitute the named placeholders; they are configuration inputs, not working defaults. Write and run `<output-path>/configure_native_social.rb`:
+
+```ruby
+require 'xcodeproj'
+require 'rexml/document'
+
+project = Xcodeproj::Project.open("<output-path>/<AppName>.xcodeproj")
+target = project.targets.find { |item| item.name == "<AppName>" } or abort("App target not found")
+facebook_app_id = 'PLACEHOLDER_FACEBOOK_APP_ID'
+settings = {
+  'INFOPLIST_KEY_GIDClientID' => 'PLACEHOLDER_GOOGLE_CLIENT_ID',
+  'INFOPLIST_KEY_GIDServerClientID' => 'PLACEHOLDER_GOOGLE_SERVER_CLIENT_ID',
+  'INFOPLIST_KEY_CFBundleURLTypes_1_CFBundleURLSchemes_0' => 'PLACEHOLDER_GOOGLE_REVERSED_CLIENT_ID',
+  'INFOPLIST_KEY_FacebookAppID' => facebook_app_id,
+  'INFOPLIST_KEY_FacebookClientToken' => 'PLACEHOLDER_FACEBOOK_CLIENT_TOKEN',
+  'INFOPLIST_KEY_FacebookDisplayName' => 'PLACEHOLDER_APP_NAME',
+  'INFOPLIST_KEY_CFBundleURLTypes_2_CFBundleURLSchemes_0' => "fb#{facebook_app_id}",
+  'INFOPLIST_KEY_LSApplicationQueriesSchemes_0' => 'fbapi',
+  'INFOPLIST_KEY_LSApplicationQueriesSchemes_1' => 'fb-messenger-share-api'
+}
+target.build_configurations.each do |configuration|
+  settings.each { |key, value| configuration.build_settings[key] = value }
+end
 project.save
-puts "Registered URL scheme #{SCHEME} on #{TARGET}"
+
+path = "<output-path>/Config/<AppName>.entitlements"
+document = REXML::Document.new(File.read(path))
+dictionary = document.root.elements['dict']
+unless dictionary.elements.to_a('key').any? { |key| key.text == 'com.apple.developer.applesignin' }
+  dictionary.add_element('key').text = 'com.apple.developer.applesignin'
+  values = dictionary.add_element('array')
+  values.add_element('string').text = 'Default'
+end
+formatter = REXML::Formatters::Pretty.new(2)
+formatter.compact = true
+File.open(path, 'w') { |file| formatter.write(document, file) }
 ```
 
-**For FIDO flows**, edit `<output-path>/Config/<AppName>.entitlements` — add:
-```xml
-<key>com.apple.developer.associated-domains</key>
-<array>
-    <string>webcredentials:yourdomain.com</string>
-    <string>webcredentials:yourdomain.com?mode=develop</string>
-</array>
-```
+The same `PLACEHOLDER_FACEBOOK_APP_ID` substitution feeds both the app ID and URL scheme, so the scheme is exactly `fb` plus that value and no environment variable is required. Real configuration must supply every non-placeholder provider value before generation. Explicit placeholder mode substitutes the reserved nonsecret values listed in `SKILL.md`; the resulting `fbyourFacebookAppId` scheme and provider IDs reserve local configuration shape only and cannot authenticate. Do not derive or invent Google's reversed client ID: real mode copies the iOS OAuth client's reversed-client-ID value into `PLACEHOLDER_GOOGLE_REVERSED_CLIENT_ID`, while placeholder mode uses the documented reserved value. The generated `com.apple.developer.applesignin` entitlement is the Sign in with Apple capability. Merge it without replacing existing associated domains or other entitlements; do not add Apple URL handlers because Sign in with Apple does not use an app redirect URL.
+
+**For suspended Journey resume links**, use the actual emailed HTTPS URL only. If that URL opens through a configured Universal Link, also merge `applinks:<actual-resume-host>` into the existing associated-domains entitlement once the host is known. Do not invent a resume URL or register the server host before the user supplies it. The template's paste-Link fallback works without adding an associated domain.
+
+**For FIDO flows**, use that same entitlements file and merge any needed `webcredentials:yourdomain.com` / `webcredentials:yourdomain.com?mode=develop` values into its existing `com.apple.developer.associated-domains` array. Do not overwrite domains already added for OIDC.
+
+**For DaVinci mobile-pairing collection**: the Full tier may link `PingOneMFA`, but linking is not initialization. Require the user's environment region choice (North America, Europe, Australia, Canada, or Singapore) and call `PingOneMFA.initialize(geo:)` with that exact choice before calling the collector's `collect()`. Initialization is a documented convention; do not invent a guard that it internally enforces. The template's `selectedRegion` starts nil and has no default; initialization failure offers region correction/retry or explicit cancellation, never Continue without an outcome.
 
 ---
 
@@ -323,9 +408,15 @@ mcp__xcodebuildmcp__resolve_package_dependencies(
 
 CLI fallback:
 ```bash
-xcodebuild -resolvePackageDependencies \
-  -project "<output-path>/<AppName>.xcodeproj" \
-  -scheme "<AppName>"
+if [ -d "<output-path>/<AppName>.xcworkspace" ]; then
+  xcodebuild -resolvePackageDependencies \
+    -workspace "<output-path>/<AppName>.xcworkspace" \
+    -scheme "<AppName>"
+else
+  xcodebuild -resolvePackageDependencies \
+    -project "<output-path>/<AppName>.xcodeproj" \
+    -scheme "<AppName>"
+fi
 ```
 
 ---
@@ -334,10 +425,10 @@ xcodebuild -resolvePackageDependencies \
 
 Write every generated `.swift` file to `<output-path>/<AppName>/`. The scaffold uses Xcode 16 `PBXFileSystemSynchronizedRootGroup` — files in this directory are picked up automatically without touching `project.pbxproj`.
 
-**Copy the Ping Identity logo imageset** from the skill's bundled assets — do NOT search for it in DerivedData or other locations:
+**Copy the Ping Identity logo imageset** from the skill's bundled assets — do NOT search for it in DerivedData or other locations. Resolve the active installed skill directory (the directory containing the `SKILL.md` being executed), not a user-specific home path. Claude Code provides that directory as `CLAUDE_SKILL_DIR`; other clients must set it to the active installed skill directory before running these commands:
 
 ```bash
-SKILL_ASSETS="$HOME/.claude/skills/ping-orchestration-ios-sdk/assets"
+SKILL_ASSETS="${CLAUDE_SKILL_DIR:?The active installed skill directory is required}/assets"
 DEST="<output-path>/<AppName>/Assets.xcassets/Logo.imageset"
 mkdir -p "$DEST"
 cp "$SKILL_ASSETS/Logo.imageset/Ping Identity Logo.png" "$DEST/"
@@ -383,10 +474,17 @@ mcp__xcodebuildmcp__build_sim({})
 
 CLI fallback:
 ```bash
-xcodebuild build \
-  -project "<output-path>/<AppName>.xcodeproj" \
-  -scheme "<AppName>" \
-  -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
+if [ -d "<output-path>/<AppName>.xcworkspace" ]; then
+  xcodebuild build \
+    -workspace "<output-path>/<AppName>.xcworkspace" \
+    -scheme "<AppName>" \
+    -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
+else
+  xcodebuild build \
+    -project "<output-path>/<AppName>.xcodeproj" \
+    -scheme "<AppName>" \
+    -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest"
+fi
 ```
 
 Report any compiler errors and fix them before declaring success.

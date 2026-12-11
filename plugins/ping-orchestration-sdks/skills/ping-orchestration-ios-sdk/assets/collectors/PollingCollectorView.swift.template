@@ -1,0 +1,60 @@
+/*
+ * PollingCollectorView.swift — DaVinci Standard tier
+ */
+
+import SwiftUI
+import PingDavinci
+import PingOrchestrate
+
+struct PollingCollectorView: View {
+    let collector: PollingCollector
+    let onNext: (Bool) -> Void
+    let onStart: () -> Void
+
+    // PollingCollector.continueNode is weak; retain the active node for this view's lifetime.
+    private let retainedContinueNode: ContinueNode?
+    @State private var currentStatus: PollingStatus?
+
+    init(collector: PollingCollector, onNext: @escaping (Bool) -> Void, onStart: @escaping () -> Void) {
+        self.collector = collector
+        self.onNext = onNext
+        self.onStart = onStart
+        retainedContinueNode = collector.continueNode
+    }
+
+    var body: some View {
+        Group {
+            switch currentStatus {
+            case .continue(let retry, let maximum):
+                ProgressView()
+                Text("Please wait… (\(retry)/\(maximum))")
+            case .none:
+                ProgressView()
+                Text("Please wait…")
+            case .complete:
+                EmptyView()
+            case .timedOut:
+                Text("Request timed out.")
+            case .expired:
+                Text("The request has expired.")
+            case .error(let error):
+                Text("Polling ended with an error: \(error.localizedDescription)")
+                    .foregroundColor(.red)
+                Button("Start a new flow", action: onStart)
+                    .buttonStyle(PingPrimaryButtonStyle())
+            }
+        }
+        .multilineTextAlignment(.center)
+        .task(id: ObjectIdentifier(collector)) {
+            for await status in collector.poll() {
+                currentStatus = status
+                switch status {
+                case .complete, .timedOut, .expired:
+                    onNext(false)
+                case .continue, .error:
+                    break
+                }
+            }
+        }
+    }
+}

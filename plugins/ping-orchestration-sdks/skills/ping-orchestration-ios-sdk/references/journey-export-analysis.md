@@ -34,7 +34,7 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 | `DataStoreDecisionNode` | No UI — server-side credential validation |
 | `SessionDataNode` | No UI — reads session token into shared state |
 | `WebAuthnRegistrationNode` | `FidoRegistrationCallback` |
-| `WebAuthnAuthenticationNode` | `FidoAuthenticationCallback` |
+| `WebAuthnAuthenticationNode` | `FidoAuthenticationCallback` — modal authentication, and Conditional UI when its callback requests it |
 | `InnerTreeEvaluatorNode` | No UI — recurse into the named inner tree |
 | `ScriptedDecisionNode` | See A4 — may produce callbacks |
 | `MessageNode` | Info message + confirm button; use `message.en` text |
@@ -42,19 +42,24 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 | `AttributeCollectorNode` | `StringAttributeInputCallback` / `BooleanAttributeInputCallback` |
 | `KbaCreateNode` | `KbaCreateCallback` |
 | `TermsAndConditionsNode` | `TermsAndConditionsCallback` |
-| `DeviceProfileNode` | `DeviceProfileCallback` |
+| `DeviceProfileNode` | `DeviceProfileCallback` — select its manifest entry and link `PingDeviceProfile` explicitly |
 | `DeviceBindingNode` | `DeviceBindingCallback` |
 | `DeviceSigningVerifierNode` | `DeviceSigningVerifierCallback` |
 | `PingOneProtectInitializeNode` | `PingOneProtectInitializeCallback` |
 | `PingOneProtectEvaluationNode` | `PingOneProtectEvaluationCallback` |
 | `SelectIdpNode` | `SelectIdpCallback` |
-| `SocialProviderHandlerNode` | `IdpCallback` (Full tier) |
+| `SocialProviderHandlerNode` | `IdpCallback` (Full tier); inspect the configured providers for native Apple, Google, or Facebook runtime setup in `mfa-and-migration.md` |
 | `PollingWaitNode` | `PollingWaitCallback` |
+| `PingOneRecognizeEnrollmentNode` | `PingOneRecognizeEnrollCallback` — **Recognize add-on**, not a tier (see `references/recognize.md`) |
+| `PingOneRecognizeAuthenticationNode` | `PingOneRecognizeAuthenticateCallback` — **Recognize add-on**, not a tier |
+| `PingOneRecognizeDeviceStorageNode` | No UI — server-side device storage |
 
 **A4 — Inspect scripts.** For each `ScriptedDecisionNode`, look up its `script` UUID in `scripts`. The `script` field is a JSON-encoded string — unescape `\"` and `\\n` before reading. In the decoded JavaScript, look for:
 
 - **Callback construction**: `new NameCallback(...)`, `new PasswordCallback(...)`, `new TextOutputCallback(...)`, `new ConfirmationCallback(...)`, etc. These are sent to the device and must be handled by the iOS app exactly like callbacks from a native node. Add them to the callback list.
 - **`callbackFactory` / `action.goTo().withCallbacks()` patterns**: extract every callback class name referenced.
+- **Suspension**: if `SuspendedTextOutputCallback` is emitted, select its template and dispatch it before `TextOutputCallback`. Record whether the app should resume only after an external link is opened or after explicit user confirmation.
+- **FIDO Conditional UI**: when `WebAuthnAuthenticationNode` uses conditional mediation, record `isConditionalMediationRequested` and `isManualButtonEnabled` handling alongside its modal path; do not infer equivalent DaVinci autofill support.
 - **State reads/writes**: `nodeState.get(...)`, `sharedState.get(...)`, `nodeState.putShared(...)` — note keys downstream nodes depend on (e.g. `displayName`, `userName`, `WebAuthenticationDOMException`).
 - **Routing-only scripts**: if the script only reads state and sets `outcome`, mark it "server-side routing, no callbacks" — no iOS UI needed.
 - **Error state keys**: scripts writing `WebAuthenticationDOMException` feed an error-handling node; no iOS UI is generated from the write itself.
@@ -62,9 +67,10 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 **A5 — Trace the flow.** Follow `connections` from the entry node through all outcomes (including inner tree `true`/`false`) to the Success and Failure static nodes. Identify which paths lead to authentication vs registration.
 
 **A6 — Determine callback tier.**
-- Any of `WebAuthnRegistrationNode`, `WebAuthnAuthenticationNode`, `DeviceBindingNode`, `DeviceSigningVerifierNode`, `PingOneProtectInitializeNode`, `PingOneProtectEvaluationNode` → **Standard** minimum.
+- Any of `WebAuthnRegistrationNode`, `WebAuthnAuthenticationNode`, `DeviceBindingNode`, `DeviceSigningVerifierNode`, `PingOneProtectInitializeNode`, `PingOneProtectEvaluationNode`, or emitted `SuspendedTextOutputCallback` → **Standard** minimum.
 - `SocialProviderHandlerNode` or `IdpCallback` → **Full fat**.
 - Otherwise → **Basic**.
+- `PingOneRecognizeEnrollmentNode` or `PingOneRecognizeAuthenticationNode` does **not** change the tier. It selects the Recognize add-on: set `recognize = true`, skip the first Recognize question, and run the Registry credential question from `references/recognize.md` (section 1).
 
 **A7 — Extract configuration.**
 - `journeyName` — entry tree key in `trees`.
@@ -72,7 +78,7 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 - `origins` — FIDO registered bundle IDs and web origins; warn if the target bundle ID is missing.
 - `userVerificationRequirement` — if `REQUIRED`, note biometric/PIN is enforced.
 
-**A8 — Report, then generate.** Output a plain-text summary (tree names, node→callback mapping, identified flows, tier, FIDO origins warnings) before writing any Swift. The generated `ContinueNodeView` must handle exactly the callbacks identified — no more, no less.
+**A8 — Report, then generate.** Output a plain-text summary (tree names, node→callback mapping, identified flows, tier, FIDO origins warnings) before writing any Swift. The identified callbacks form an exact set that replaces tier closure. Resolve every non-Recognize callback through `flows.journey` in `assets/sdk-capabilities.json` by `type`; generate exactly those entries' templates, support templates, imports, products, requirements, self-advancing checks, and `ContinueNodeView` cases. Export Recognize names trigger the gate but do not override it: `recognize = false` emits none. After successful gating, wire-level `PingOneRecognizeCallback` emits both concrete entries; a concrete Authenticate-only or Enroll-only set emits only that entry. Unknown callback types and all unselected artifacts remain excluded.
 
 ## Special Cases
 
