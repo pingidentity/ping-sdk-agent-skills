@@ -14,23 +14,32 @@ struct LoginView: View {
     let isLoading: Bool
     let errorMessage: String?
     let onStart: () -> Void
+    let onRetry: () -> Void
     let onNext: () -> Void
     let onRefresh: () -> Void
+    let resumeURL: URL?
+    let onResume: (URL) -> Void
 
     init(
         continueNode: ContinueNode?,
         isLoading: Bool,
         errorMessage: String?,
         onStart: @escaping () -> Void,
+        onRetry: (() -> Void)? = nil,
         onNext: @escaping () -> Void,
-        onRefresh: @escaping () -> Void = {}
+        onRefresh: @escaping () -> Void = {},
+        resumeURL: URL? = nil,
+        onResume: @escaping (URL) -> Void = { _ in }
     ) {
         self.continueNode = continueNode
         self.isLoading = isLoading
         self.errorMessage = errorMessage
         self.onStart = onStart
+        self.onRetry = onRetry ?? onStart
         self.onNext = onNext
         self.onRefresh = onRefresh
+        self.resumeURL = resumeURL
+        self.onResume = onResume
     }
 
     var body: some View {
@@ -41,7 +50,7 @@ struct LoginView: View {
 
                     VStack(spacing: 24) {
                         if let errorMessage {
-                            ErrorView(message: errorMessage, onRetry: onStart)
+                            ErrorView(message: errorMessage, onRetry: onRetry)
                         }
 
                         if let continueNode {
@@ -61,7 +70,9 @@ struct LoginView: View {
                             ContinueNodeView(
                                 node: continueNode,
                                 onNext: onNext,
-                                onRefresh: onRefresh
+                                onRefresh: onRefresh,
+                                resumeURL: resumeURL,
+                                onResume: onResume
                             )
 
                             if !continueNode.pageFooter.isEmpty {

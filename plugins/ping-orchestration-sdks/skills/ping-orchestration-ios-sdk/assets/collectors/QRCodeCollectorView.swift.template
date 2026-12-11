@@ -1,0 +1,38 @@
+/*
+ * QRCodeCollectorView.swift — DaVinci Standard tier
+ */
+
+import SwiftUI
+import UIKit
+import PingDavinci
+
+struct QRCodeCollectorView: View {
+    let collector: QRCodeCollector
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let imageData = collector.imageData,
+               let image = UIImage(data: imageData) {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFit()
+                    .frame(maxWidth: 240, maxHeight: 240)
+                    .accessibilityLabel("QR Code")
+            } else {
+                Image(systemName: "qrcode")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 120, height: 120)
+                    .foregroundColor(.secondary)
+                Text("QR code unavailable")
+                    .font(.caption)
+            }
+            if !collector.fallbackText.isEmpty {
+                Text(collector.fallbackText)
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+            }
+        }
+    }
+}

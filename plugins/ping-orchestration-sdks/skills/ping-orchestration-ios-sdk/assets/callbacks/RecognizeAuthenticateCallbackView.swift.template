@@ -1,0 +1,63 @@
+/*
+ * RecognizeAuthenticateCallbackView.swift — Journey add-on (PingRecognize)
+ *
+ * Self-advancing: runs the biometric authentication ceremony as soon as the view appears,
+ * then calls onNext whether it succeeded or failed. `authenticate()` fills the journey
+ * inputs itself — signed JWT, client state and device key on success; client error and
+ * error code on failure — so the next request always carries the outcome. Do not call
+ * `input()` yourself, and always advance after a failure so the server can branch on it.
+ *
+ * When the server also sends a client state and this device is not enrolled yet,
+ * `authenticate()` enrolls the user with that state instead — no extra code is needed.
+ *
+ * Requires the `PingRecognize` product (SwiftPM can only fetch it when the private Keyless
+ * registry credential is set up on the machine) and `NSCameraUsageDescription` in Info.plist.
+ * To receive the captured frame, call `callback.authenticate { config in config.retrieveSelfie = true }`
+ * and read `RecognizeSuccess.selfie` from the success case.
+ */
+
+import SwiftUI
+import PingRecognize
+
+struct RecognizeAuthenticateCallbackView: View {
+    let callback: PingOneRecognizeAuthenticateCallback
+    let onNext: () -> Void
+
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .scaleEffect(1.5)
+                .tint(.pingRed)
+            Text("Verifying your face…")
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+        .onAppear { startAuthentication() }
+        .onDisappear { task?.cancel() }
+    }
+
+    private func startAuthentication() {
+        guard task == nil else { return }
+        task = Task { @MainActor in
+            let result = await callback.authenticate()
+            if case .failure(let error) = result {
+                logFailure(error)
+            }
+            if !Task.isCancelled { onNext() }
+        }
+    }
+
+    private func logFailure(_ error: Error) {
+        #if DEBUG
+        if let recognizeError = error as? RecognizeError {
+            print("Recognize authentication failed [\(recognizeError.code) \(recognizeError.name ?? "UNKNOWN")]: \(recognizeError.message)")
+        } else {
+            print("Recognize authentication failed: \(error.localizedDescription)")
+        }
+        #endif
+    }
+}

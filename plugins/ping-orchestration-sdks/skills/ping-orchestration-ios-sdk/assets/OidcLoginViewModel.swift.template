@@ -22,9 +22,19 @@ final class OidcLoginViewModel {
         defer { isLoading = false }
         do {
             authState = try await AppOidc.shared.oidcWebClient.authorize()
+        } catch let oidcError as OidcError {
+            authState = .failure(oidcError)
         } catch {
             authState = .failure(.unknown(cause: error, message: error.localizedDescription))
         }
+    }
+
+    func errorMessage(for oidcError: OidcError) -> String {
+        if case .authorizeError(let cause, _) = oidcError,
+           let authorizationError = cause as? OAuthAuthorizationError {
+            return authorizationError.localizedDescription
+        }
+        return oidcError.localizedDescription
     }
 
     func loadUserInfo() async {

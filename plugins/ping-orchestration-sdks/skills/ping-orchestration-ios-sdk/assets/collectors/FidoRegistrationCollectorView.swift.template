@@ -1,7 +1,5 @@
 /*
  * FidoRegistrationCollectorView.swift — DaVinci Standard tier
- *
- * Self-advancing. DaVinci variant: `collector.register(window:)` — NO `deviceName:` parameter.
  */
 
 import SwiftUI
@@ -12,33 +10,68 @@ struct FidoRegistrationCollectorView: View {
     let collector: FidoRegistrationCollector
     let onNext: () -> Void
 
+    @State private var hasLaunched = false
+    @State private var isRegistering = false
+    @State private var errorMessage: String?
+
     var body: some View {
         VStack(spacing: 12) {
             Text("FIDO Registration")
                 .font(.title2)
                 .fontWeight(.semibold)
-
-            Button {
-                Task { await register() }
-            } label: {
-                Text(collector.label.isEmpty ? "Register passkey" : collector.label)
+            if let errorMessage {
+                ErrorMessageView(message: errorMessage)
             }
-            .buttonStyle(PingPrimaryButtonStyle())
-            .padding(.horizontal)
+            if collector.isAutomatic {
+                if isRegistering {
+                    ProgressView()
+                    Text("Waiting for passkey…")
+                }
+            } else if errorMessage == nil {
+                Button {
+                    Task { await register() }
+                } label: {
+                    Text(collector.label.isEmpty ? "Register passkey" : collector.label)
+                }
+                .buttonStyle(PingPrimaryButtonStyle())
+                .disabled(isRegistering)
+            }
+            if errorMessage != nil {
+                Button("Try again") {
+                    errorMessage = nil
+                    Task { await register() }
+                }
+                if collector.errorCode != nil {
+                    Button("Continue", action: onNext)
+                        .buttonStyle(PingPrimaryButtonStyle())
+                }
+            }
+        }
+        .task(id: ObjectIdentifier(collector)) {
+            guard collector.isAutomatic, !hasLaunched else { return }
+            hasLaunched = true
+            await register()
         }
     }
 
     private func register() async {
+        guard !isRegistering else { return }
+        isRegistering = true
+        defer { isRegistering = false }
         guard let window = UIApplication.shared.connectedScenes
             .compactMap({ ($0 as? UIWindowScene)?.windows.first })
-            .first
-        else { return }
+            .first else {
+            errorMessage = "Unable to find active window."
+            return
+        }
 
         let result = await collector.register(window: window)
         switch result {
-        case .success: onNext()
+        case .success:
+            onNext()
         case .failure(let error):
-            print("FIDO registration failed: \(error.localizedDescription)")
+            // Preserve collector.actionKey; Continue submits it only after explicit user intent.
+            errorMessage = error.localizedDescription
         }
     }
 }

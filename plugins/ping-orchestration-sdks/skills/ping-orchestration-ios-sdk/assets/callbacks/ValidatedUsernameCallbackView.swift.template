@@ -10,6 +10,7 @@ import PingJourney
 struct ValidatedUsernameCallbackView: View {
     let callback: ValidatedUsernameCallback
     let onRefresh: () -> Void
+    var isConditionalMediationActive: Bool = false
 
     @State private var text: String = ""
 
@@ -20,6 +21,7 @@ struct ValidatedUsernameCallbackView: View {
             TextField(callback.prompt, text: $text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .textContentType(isConditionalMediationActive ? .username : nil)
                 .padding()
                 .background(
                     RoundedRectangle(cornerRadius: 8)

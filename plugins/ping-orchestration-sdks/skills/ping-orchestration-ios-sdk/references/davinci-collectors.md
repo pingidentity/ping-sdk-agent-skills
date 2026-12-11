@@ -1,534 +1,90 @@
 # DaVinci Collector Implementations
 
-## Key API Facts
+Every collector's full SwiftUI view lives in its `assets/collectors/*.swift.template` file, selected through the capability manifest; this reference covers the behavioral rules those templates encode.
 
-- **`Option` struct**: `.label` (display string), `.value` (submission key). Not `Hashable` — use `ForEach(collector.options.indices, id: \.self)`, never `ForEach(collector.options, id: \.self)` or `id: \.label`.
-- **`PhoneNumberCollector`**: set `.phoneNumber`, not `.value`. Also has `.countryCode`.
-- **`ProtectCollector`**: call `await collector.collect()` (not `.start()`). Returns `Result<String, Error>`. Fire-and-forget inside `.task`.
-- **`FidoRegistrationCollector` (DaVinci)**: `collector.register(window:)` — no `deviceName:` param (unlike Journey's `FidoRegistrationCallback.register(deviceName:window:)`).
-- **`Device` struct**: `.title` for display (not `.name`). Also has `.type`, `.id`, `.description`, `.iconSrc`, `.isDefault`. Not `Hashable` — use `ForEach(Array(collector.devices.enumerated()), id: \.offset)`.
-- **`SubmitCollector` / `FlowCollector`**: **always** set `collector.value = collector.id` before calling `onNext()`, otherwise `actionKey` and `eventType` are absent from the POST body.
+## Generation and registration
 
----
+Select views from `assets/sdk-capabilities.json`; each selected collector needs its view, dispatcher case, imports, products, and dependencies. Multi-select uses `MultiSelectComboBoxView` for `type == "COMBOBOX"` and `MultiSelectCheckBoxView` otherwise. Single-select uses `SingleSelectDropdownView` for `type == "DROPDOWN"` and `SingleSelectRadioView` otherwise. Keep the primary/support-template mappings in the manifest rather than duplicating a separate file list. Every dispatched collector view is attached to `.id(ObjectIdentifier(collector as AnyObject))`, with collection positioning based on enumerated offsets rather than the SDK field key. This resets all view `@State` whenever a fresh collector object arrives.
 
-## TextCollectorView
+Unknown collector class names are silently dropped by collector registration, so an unregistered server component does not reach the dispatcher. Module-provided collectors also need their module linked: FIDO needs `PingFido`, Protect needs `PingProtect`, IdP needs its External IdP products, and `MobilePairingCollector` needs `PingOneMFA`. The product must be present even if the collector type is not otherwise imported by app code.
+
+## Submission and validation
+
+- `SubmitCollector` and `FlowCollector`: assign any non-empty value before advancing. The button templates assign `collector.value = collector.id`; when non-empty, the SDK submits `actionKey == collector.id`. The literal value need not equal `id` to produce that action key.
+- `Option` has `.label` and `.value` and is not `Hashable`: use `ForEach(collector.options.indices, id: \.self)`.
+- `PhoneNumberCollector` uses `.phoneNumber` and `.countryCode`, not `.value`. Show the extension input only when `showExtension` is true and assign the backtick property ``collector.`extension` ``. The SDK payload always includes `extension`, including when it is empty or hidden.
+- `MetadataCollector.setResult(_:)` and `setError(code:message:)` set the submission result and make its `actionKey` available. Call one before advancing; do not use a nonexistent `value` property.
+- Validated collectors return errors from `validate()`; do not send an invalid user submission to the server.
+
+## Display collectors
+
+### BooleanCollector (`inputType: "BOOLEAN"`)
+
+`appearance` (`.checkbox` or `.switch`), `errorMessage`, and `richContent` are read-only. Only `value` is mutable. A required unchecked collector returns `.required`, or a regex error carrying the supplied error message. Initialize UI state from `collector.value` and update `collector.value` on interaction. Use `RichTextBuilder.build(from:)` when rich content is present. Do not infer a different class name from its checkbox appearance.
+
+### LabelCollector and rich content
+
+`LabelCollector` has plain `content` and optional `richContent`; `BooleanCollector` also has rich content. `RichTextBuilder` parses the SDK-provided `{{token}}` template, replaces known tokens, and treats a replacement as a link only when `type == "link"` and its `href` is a valid HTTP(S) URL. Invalid URLs, non-link replacements, absent replacements, and unterminated tokens remain plain text. Apps cannot construct `RichContent` or its replacements from JSON because the SDK exposes their properties without public initializers; obtain them from the parsed collector.
+
+### ReadOnlyTextCollector
+
+Display `title` only when `titleEnabled` is true, and display `content` as read-only text. It has no editable `value` and returns a nil payload.
+
+### ImageCollector
+
+Validate both `imageUrl` and `hyperlinkUrl` locally, allowing only URLs with an `http` or `https` scheme. Render the first with `AsyncImage` and the second with `Link`; render a placeholder for an absent or invalid image. It returns a nil payload.
+
+### QRCodeCollector
+
+The SDK preserves the raw data URI in `content` and decodes it into optional `imageData`. Build a `UIImage` from that data and display it; show `fallbackText` when present, including when image decoding fails. It returns a nil payload.
+
+## PollingCollector
+
+Consume the collector's `poll()` stream once with `.task(id: ObjectIdentifier(collector))`. The dispatcher must also attach `.id(ObjectIdentifier(collector))` so each fresh form instance gets fresh SwiftUI state and a new polling task. Retain the active `ContinueNode` strongly in the view: `PollingCollector.continueNode` is weak.
+
+Submit automatically only for `.complete`, `.timedOut`, and `.expired`. A simple-poll `.complete(status: "continue")` intentionally advances to a fresh form; this is server-driven continuation, not a client-side timer loop. Do not submit `.continue` progress updates or `.error`. `.error` is terminal: offer **Start a new flow** through the view's `onStart` action. Never resubmit the old cleared collector and never call `poll()` again from `.onAppear` in addition to the task.
+
+After `next()` or `close()` the old collector value may be cleared. Never read it to construct a retry. On an `ErrorNode`, only `errorNode.input["code"] as? String == "timedOut"` is the recoverable HTTP 4xx path. Show `errorNode.message` and an explicit Retry; do not render `errorNode.continueNode` until the user taps it. For a retained non-polling form, Retry reveals the form so the user can re-enter cleared fields before submitting. If the retained form contains a `PollingCollector`, never render it again: its polling task would immediately submit its exhausted value. Retry starts a new flow instead. Integer `1999`, string `requestTimedOut`, and HTTP 5xx responses remain terminal; their Retry action may start a new flow, never resubmit the old collector.
+
+## MetadataCollector
+
+The metadata payload is an opaque `[String: Any]` selected by the server connector. Invoke the on-device SDK appropriate to that payload, then call `setResult(_:)` for its actual result or `setError(code:message:)` for its error branch before calling next. The Standard template deliberately remains a non-advancing **SDK Integration Required** state: it has no Continue action and never fabricates a result. Replace that state only with a connector-specific real integration; do not infer result keys from the payload or add simulated success.
+
+## MobilePairingCollector
+
+Link `PingOneMFA`, which in turn links the public `pingone-mobile-sdk-ios` / `PingOneSDK` dependency. Require the user to select the environment's geographic region, then call `await PingOneMFA.initialize(geo:)` with that exact selection before `await collector.collect()`; never silently substitute North America or another region. A successful or failed `collect()` records the outcome for the next form submission. Initialization failure has no outcome and therefore offers only region correction/retry or explicit cancellation, not Continue. For explicit cancellation, call the SDK's `collector.cancel(message:)`, which records an error payload, and advance only on that user intent. There is no `actionKey` property to set.
+
+Initialization is an integration requirement; do not add a fictional local "enforcement" guard. `ContinueNode.close()` calls `close()` on every Closeable collector when the workflow advances, so never call it from app code before that submission consumed the payload. `cancel(message:)` preserves a user-cancellation payload; it does not itself abort in-flight native work.
+
+## FIDO collectors
+
+DaVinci registration uses `collector.register(window:)` without `deviceName:`. Authentication uses `collector.authenticate(window:)`. When `isAutomatic` is true, launch once per collector object identity with a state guard and `.task(id: ObjectIdentifier(collector))`; the dispatcher-level object identity resets `hasLaunched` for a fresh object. Do not start another authorization controller while one is in flight. Success advances. In both automatic and button/manual modes, an SDK ceremony failure displays an error, offers **Try again** and an explicit **Continue**, and preserves the error `actionKey` produced by the collector. A local presentation failure with no SDK `errorCode` does not offer Continue. Never silently advance or automatically resubmit after failure.
+
+## Device collectors and option decoding
+
+`Device` uses `.title`, not `.name`, and is not `Hashable`; iterate `Array(collector.devices.enumerated())` with `id: \.offset`. Registration and authentication set `collector.value = device` before the explicit next action. If decoding any device option fails, the SDK's `Device.populateDevices` catches the error and returns an empty array, so a single malformed option can make the whole list empty.
+
+## DaVinci device approval
+
+The DaVinci device-approval start overload associates a browser approval with its original OIDC authorization request:
 
 ```swift
-struct TextCollectorView: View {
-    let collector: TextCollector
-    @State private var text = ""
-
-    var body: some View {
-        PingTextField(
-            placeholder: collector.label.isEmpty ? "Enter text" : collector.label,
-            text: $text
-        )
-        .onChange(of: text) { _, newValue in
-            collector.value = newValue
-        }
+if let url = URL(string: verificationUriComplete) {
+    let node = await daVinci.start { options in
+        options.verificationUriComplete = url
     }
+    // Render node normally.
 }
 ```
 
-## PasswordCollectorView
+DaVinci performs no URL validation here beyond optional URL construction; it extracts and consumes `user_code` internally. This is distinct from `OidcDeviceClient`, which implements the full RFC 8628 device-authorization grant and owns device authorization and polling.
 
-```swift
-struct PasswordCollectorView: View {
-    let collector: PasswordCollector
-    @State private var password = ""
+## Validation and configuration gotchas
 
-    var body: some View {
-        PingSecureField(
-            placeholder: collector.label.isEmpty ? "Password" : collector.label,
-            text: $password
-        )
-        .onChange(of: password) { _, newValue in
-            collector.value = newValue
-        }
-    }
-}
-```
+- Regex validation uses `NSRegularExpression.firstMatch` over the entire string range without adding anchors. It is therefore an **unanchored substring match**, not an implicit whole-string match. This describes current SDK behavior and is not a new behavior claim for 2.3.0; use server regex anchors when whole-string matching is required.
+- Password collectors support local `passwordPolicy()` validation and failed-policy reporting; this capability has existed since SDK 2.1.0, not just 2.3.0.
+- When both `PingDavinci` and `PingJourney` are imported, qualify module configuration as `PingDavinci.OidcModule.config` or `PingJourney.OidcModule.config`. Use `PingOidc.OidcModule.config` for OIDC Web. The unqualified name is ambiguous because each module declares its own type.
 
-## MultiSelectCheckBoxView
+## Session lifecycle
 
-```swift
-struct MultiSelectCheckBoxView: View {
-    let collector: MultiSelectCollector
-    @State private var selected: Set<String> = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !collector.label.isEmpty {
-                Text(collector.label)
-                    .font(.subheadline).foregroundColor(.secondary)
-            }
-            ForEach(collector.options.indices, id: \.self) { index in
-                let option = collector.options[index]
-                Button {
-                    if selected.contains(option.value) { selected.remove(option.value) }
-                    else { selected.insert(option.value) }
-                    collector.value = Array(selected)
-                } label: {
-                    HStack {
-                        Image(systemName: selected.contains(option.value) ? "checkmark.square.fill" : "square")
-                            .foregroundColor(.pingRed)
-                        Text(option.label)
-                        Spacer()
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-```
-
-## MultiSelectComboBoxView
-
-```swift
-struct MultiSelectComboBoxView: View {
-    let collector: MultiSelectCollector
-    @State private var selected: Set<String> = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !collector.label.isEmpty {
-                Text(collector.label)
-                    .font(.subheadline).foregroundColor(.secondary)
-            }
-            ForEach(collector.options.indices, id: \.self) { index in
-                let option = collector.options[index]
-                Button {
-                    if selected.contains(option.value) { selected.remove(option.value) }
-                    else { selected.insert(option.value) }
-                    collector.value = Array(selected)
-                } label: {
-                    HStack {
-                        Image(systemName: selected.contains(option.value) ? "checkmark.circle.fill" : "circle")
-                            .foregroundColor(.pingRed)
-                        Text(option.label)
-                        Spacer()
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-```
-
-## SingleSelectDropdownView
-
-```swift
-struct SingleSelectDropdownView: View {
-    let collector: SingleSelectCollector
-    @State private var selection = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !collector.label.isEmpty {
-                Text(collector.label)
-                    .font(.subheadline).foregroundColor(.secondary)
-            }
-            Picker(collector.label, selection: $selection) {
-                Text("Select…").tag("")
-                ForEach(collector.options.indices, id: \.self) { index in
-                    let option = collector.options[index]
-                    Text(option.label).tag(option.value)
-                }
-            }
-            .pickerStyle(.menu)
-            .tint(.pingRed)
-            .onChange(of: selection) { _, newValue in
-                collector.value = newValue
-            }
-        }
-    }
-}
-```
-
-## SingleSelectRadioView
-
-```swift
-struct SingleSelectRadioView: View {
-    let collector: SingleSelectCollector
-    @State private var selection = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !collector.label.isEmpty {
-                Text(collector.label)
-                    .font(.subheadline).foregroundColor(.secondary)
-            }
-            ForEach(collector.options.indices, id: \.self) { index in
-                let option = collector.options[index]
-                Button {
-                    selection = option.value
-                    collector.value = option.value
-                } label: {
-                    HStack {
-                        Image(systemName: selection == option.value ? "largecircle.fill.circle" : "circle")
-                            .foregroundColor(.pingRed)
-                        Text(option.label)
-                        Spacer()
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-```
-
-## PhoneCollectorView
-
-Note: uses `.phoneNumber` not `.value`.
-
-```swift
-struct PhoneCollectorView: View {
-    let collector: PhoneNumberCollector
-    @State private var phoneNumber = ""
-
-    var body: some View {
-        PingTextField(
-            placeholder: collector.label.isEmpty ? "Phone number" : collector.label,
-            text: $phoneNumber,
-            contentType: .telephoneNumber,
-            autocapitalization: .never
-        )
-        .onChange(of: phoneNumber) { _, newValue in
-            collector.phoneNumber = newValue
-        }
-    }
-}
-```
-
-## ProtectCollectorView
-
-Note: uses `await collector.collect()` not `.start()`. Fire-and-forget inside `.task`.
-
-```swift
-struct ProtectCollectorView: View {
-    let collector: ProtectCollector
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .scaleEffect(0.75)
-            Text("Verifying device security…")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .task {
-            _ = await collector.collect()
-        }
-    }
-}
-```
-
-## FidoRegistrationCollectorView
-
-Note: DaVinci variant — `collector.register(window:)` only, no `deviceName:` parameter.
-
-```swift
-struct FidoRegistrationCollectorView: View {
-    let collector: FidoRegistrationCollector
-    let onNext: () -> Void
-
-    @State private var errorMessage: String?
-    @State private var isRegistering = false
-
-    var body: some View {
-        VStack(spacing: 20) {
-            FidoIconView(systemName: "faceid", tint: .pingRed)
-
-            Text("Register Passkey")
-                .font(.title2).fontWeight(.semibold)
-
-            Text("Create a passkey for fast, secure biometric login.")
-                .font(.subheadline).foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-
-            if let errorMessage {
-                ErrorMessageView(message: errorMessage)
-            }
-
-            Button(action: register) {
-                if isRegistering { ProgressView().tint(.white) }
-                else { Text("Register with Passkey") }
-            }
-            .buttonStyle(PingPrimaryButtonStyle())
-            .disabled(isRegistering)
-        }
-    }
-
-    private func register() {
-        Task {
-            isRegistering = true
-            defer { isRegistering = false }
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let window = windowScene.windows.first else {
-                errorMessage = "Unable to find active window."
-                return
-            }
-            let result = await collector.register(window: window)
-            switch result {
-            case .success:
-                onNext()
-            case .failure(let error):
-                errorMessage = error.localizedDescription
-                onNext()
-            }
-        }
-    }
-}
-```
-
-## FidoAuthenticationCollectorView
-
-```swift
-struct FidoAuthenticationCollectorView: View {
-    let collector: FidoAuthenticationCollector
-    let onNext: () -> Void
-
-    @State private var errorMessage: String?
-    @State private var isAuthenticating = false
-
-    var body: some View {
-        VStack(spacing: 20) {
-            FidoIconView(systemName: "touchid", tint: .pingRed)
-
-            Text("Biometric Authentication")
-                .font(.title2).fontWeight(.semibold)
-
-            Text("Use your passkey to sign in securely.")
-                .font(.subheadline).foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-
-            if let errorMessage {
-                ErrorMessageView(message: errorMessage)
-            }
-
-            Button(action: authenticate) {
-                if isAuthenticating { ProgressView().tint(.white) }
-                else { Text("Authenticate with Passkey") }
-            }
-            .buttonStyle(PingPrimaryButtonStyle())
-            .disabled(isAuthenticating)
-        }
-    }
-
-    private func authenticate() {
-        Task {
-            isAuthenticating = true
-            defer { isAuthenticating = false }
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let window = windowScene.windows.first else {
-                errorMessage = "Unable to find active window."
-                return
-            }
-            let result = await collector.authenticate(window: window)
-            switch result {
-            case .success:
-                onNext()
-            case .failure(let error):
-                errorMessage = error.localizedDescription
-                onNext()
-            }
-        }
-    }
-}
-```
-
-## DeviceRegistrationCollectorView
-
-Note: uses `collector.value = device` (not `.register()`). `Device.title` for display (not `.name`). Use `enumerated()` because `Device` is not `Hashable`.
-
-```swift
-struct DeviceRegistrationCollectorView: View {
-    let collector: DeviceRegistrationCollector
-    let onNext: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            FidoIconView(systemName: "iphone.badge.play", tint: .pingRed)
-
-            Text("Register Device")
-                .font(.title2).fontWeight(.semibold)
-
-            if !collector.devices.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Select device:")
-                        .font(.subheadline).foregroundColor(.secondary)
-                    ForEach(Array(collector.devices.enumerated()), id: \.offset) { _, device in
-                        Button {
-                            collector.value = device
-                            onNext()
-                        } label: {
-                            HStack {
-                                Image(systemName: "iphone")
-                                    .foregroundColor(.pingRed)
-                                Text(device.title)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 4)
-                    }
-                }
-            } else {
-                Button("Register Device") {
-                    onNext()
-                }
-                .buttonStyle(PingPrimaryButtonStyle())
-            }
-        }
-    }
-}
-```
-
-## DeviceAuthenticationCollectorView
-
-```swift
-struct DeviceAuthenticationCollectorView: View {
-    let collector: DeviceAuthenticationCollector
-    let onNext: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            FidoIconView(systemName: "iphone.badge.play", tint: .pingRed)
-
-            Text("Device Authentication")
-                .font(.title2).fontWeight(.semibold)
-
-            if !collector.devices.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Select device:")
-                        .font(.subheadline).foregroundColor(.secondary)
-                    ForEach(Array(collector.devices.enumerated()), id: \.offset) { _, device in
-                        Button {
-                            collector.value = device
-                            onNext()
-                        } label: {
-                            HStack {
-                                Image(systemName: "iphone")
-                                    .foregroundColor(.pingRed)
-                                Text(device.title)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 4)
-                    }
-                }
-            } else {
-                Button("Authenticate Device") {
-                    onNext()
-                }
-                .buttonStyle(PingPrimaryButtonStyle())
-            }
-        }
-    }
-}
-```
-
----
-
-## DaVinci Authenticated View
-
-```swift
-import SwiftUI
-import PingDavinci
-import PingOrchestrate
-import PingOidc
-
-struct DaVinciAuthenticatedView: View {
-    let onSignOut: () -> Void
-
-    @State private var userInfo: [String: Any]?
-    @State private var isLoadingUserInfo = true
-    @State private var isSigningOut = false
-
-    var body: some View {
-        ZStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    PingHeaderView(title: "Welcome", subtitle: "You are authenticated")
-
-                    VStack(spacing: 20) {
-                        if isLoadingUserInfo {
-                            ProgressView("Loading profile…")
-                        } else if let userInfo {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("User Profile")
-                                    .font(.headline).padding(.horizontal, 16).padding(.vertical, 12)
-                                Divider()
-                                ForEach(userInfo.keys.sorted(), id: \.self) { key in
-                                    HStack(alignment: .top) {
-                                        Text(key).font(.caption).foregroundColor(.secondary).frame(width: 110, alignment: .leading)
-                                        Text(String(describing: userInfo[key] ?? "")).font(.caption)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 16).padding(.vertical, 10)
-                                    Divider().padding(.leading, 16)
-                                }
-                            }
-                            .background(Color(.systemBackground))
-                            .cornerRadius(12)
-                            .shadow(color: .black.opacity(0.06), radius: 8, x: 0, y: 2)
-                        }
-                        Button("Sign Out") { Task { await signOut() } }
-                            .buttonStyle(PingPrimaryButtonStyle())
-                    }
-                    .padding(24)
-                }
-            }
-            if isSigningOut { LoadingOverlay("Signing out…") }
-        }
-        .task { await loadUserInfo() }
-    }
-
-    private func loadUserInfo() async {
-        isLoadingUserInfo = true
-        defer { isLoadingUserInfo = false }
-        guard let user = await AppDaVinci.shared.daVinci.user() else { return }
-        if case .success(let info) = await user.userinfo(cache: false) { userInfo = info }
-    }
-
-    private func signOut() async {
-        isSigningOut = true
-        defer { isSigningOut = false }
-        if let user = await AppDaVinci.shared.daVinci.user() { await user.revoke() }
-        _ = await AppDaVinci.shared.daVinci.signOff()
-        onSignOut()
-    }
-}
-```
-
-## DaVinci Session Lifecycle
-
-```swift
-// Retrieve the authenticated user
-let user = await AppDaVinci.shared.daVinci.user()
-
-// Fetch user info
-if let user = user {
-    let result = await user.userinfo(cache: false)
-    switch result {
-    case .success(let info):
-        info.forEach { key, value in print("\(key): \(String(describing: value))") }
-    case .failure(let error):
-        print(error.localizedDescription)
-    }
-}
-
-// Sign out
-if let user = await AppDaVinci.shared.daVinci.user() { await user.revoke() }
-_ = await AppDaVinci.shared.daVinci.signOff()
-```
+Retrieve the user with `daVinciUser()`, fetch profile data with `user.userinfo(cache:)`, and use `await user.logout()` for sign-out. `logout()` removes the cached user and calls `signOff()`, which revokes the stored access token and includes its ID token hint when ending the browser session.

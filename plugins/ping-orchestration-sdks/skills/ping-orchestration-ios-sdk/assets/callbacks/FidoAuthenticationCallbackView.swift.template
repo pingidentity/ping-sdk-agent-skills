@@ -1,12 +1,13 @@
 /*
  * FidoAuthenticationCallbackView.swift — Journey Standard tier
  *
- * Self-advancing: calls onNext after the platform passkey assertion completes.
- * Signature is `authenticate(window:)`.
+ * Supports Conditional UI and modal authentication. Advances on success;
+ * after a failure, the user decides whether to retry or continue with its error outcome.
  */
 
 import SwiftUI
 import UIKit
+import AuthenticationServices
 import PingFido
 import PingJourney
 
@@ -14,29 +15,80 @@ struct FidoAuthenticationCallbackView: View {
     let callback: FidoAuthenticationCallback
     let onNext: () -> Void
 
+    @State private var errorMessage: String?
+    @State private var modalTask: Task<Void, Never>?
+
     var body: some View {
         VStack(spacing: 12) {
             Text("FIDO Authentication")
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Button {
-                Task { await authenticate() }
-            } label: {
-                Text("Sign in with passkey")
+            if !callback.isConditionalMediationRequested || callback.isManualButtonEnabled {
+                Button("Sign in with passkey") { startModalAuthentication() }
+                    .buttonStyle(PingPrimaryButtonStyle())
             }
-            .buttonStyle(PingPrimaryButtonStyle())
+
+            if let errorMessage {
+                ErrorMessageView(message: errorMessage)
+                Button("Try again") { startModalAuthentication() }
+                Button("Continue") { onNext() }
+                    .buttonStyle(.plain)
+            }
         }
-        .padding()
+        .task(id: ObjectIdentifier(callback)) {
+            guard callback.isConditionalMediationRequested else { return }
+            await startAutoFillAuthentication()
+        }
+        .onDisappear {
+            modalTask?.cancel()
+            callback.cancel()
+        }
     }
 
-    private func authenticate() async {
-        guard let window = UIApplication.shared.connectedScenes
-            .compactMap({ ($0 as? UIWindowScene)?.windows.first })
-            .first
-        else { return }
+    private func startAutoFillAuthentication() async {
+        guard let window = activeWindow() else {
+            errorMessage = "Unable to find an active application window."
+            return
+        }
+        switch await callback.authenticateWithAutoFill(window: window) {
+        case .success:
+            if !Task.isCancelled { onNext() }
+        case .failure(let error):
+            // A cancelled/superseded passive listener has no user-facing error or outcome.
+            if case FidoError.canceled = error { return }
+            let nativeError = error as NSError
+            if nativeError.domain == ASAuthorizationError.errorDomain,
+               nativeError.code == ASAuthorizationError.canceled.rawValue { return }
+            errorMessage = error.localizedDescription
+        }
+    }
 
-        _ = await callback.authenticate(window: window)
-        onNext()
+    private func startModalAuthentication() {
+        // A modal ceremony supersedes the passive Conditional UI listener.
+        modalTask?.cancel()
+        callback.cancel()
+        errorMessage = nil
+        modalTask = Task { @MainActor in
+            guard let window = activeWindow() else {
+                errorMessage = "Unable to find an active application window."
+                return
+            }
+            switch await callback.authenticate(
+                window: window,
+                preferImmediatelyAvailableCredentials: false
+            ) {
+            case .success:
+                if !Task.isCancelled { onNext() }
+            case .failure(let error):
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func activeWindow() -> UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.windows.first }
+            .first
     }
 }

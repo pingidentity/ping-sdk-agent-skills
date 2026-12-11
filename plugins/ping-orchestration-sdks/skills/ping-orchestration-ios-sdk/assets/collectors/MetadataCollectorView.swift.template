@@ -1,0 +1,37 @@
+/*
+ * MetadataCollectorView.swift — DaVinci Standard tier
+ */
+
+import SwiftUI
+import PingDavinci
+
+struct MetadataCollectorView: View {
+    let collector: MetadataCollector
+
+    private var prettyMetadata: String {
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: collector.metadata,
+            options: [.prettyPrinted, .sortedKeys]
+        ), let string = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return string
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("SDK Integration Required")
+                .font(.headline)
+            ScrollView {
+                Text(prettyMetadata)
+                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 240)
+
+            Text("This connector requires an app-specific on-device SDK integration. No result has been produced and this form cannot advance until the integration supplies the connector's actual result or error.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+}

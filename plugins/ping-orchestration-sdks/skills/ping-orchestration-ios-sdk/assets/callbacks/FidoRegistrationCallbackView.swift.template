@@ -1,8 +1,7 @@
 /*
  * FidoRegistrationCallbackView.swift — Journey Standard tier
  *
- * Self-advancing: calls onNext after the platform passkey ceremony completes.
- * Signature is `register(deviceName:window:)`.
+ * Calls onNext after successful registration; never advances automatically on failure.
  */
 
 import SwiftUI
@@ -14,7 +13,9 @@ struct FidoRegistrationCallbackView: View {
     let callback: FidoRegistrationCallback
     let onNext: () -> Void
 
-    @State private var deviceName: String = ""
+    @State private var deviceName = ""
+    @State private var errorMessage: String?
+    @State private var isRegistering = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -24,29 +25,41 @@ struct FidoRegistrationCallbackView: View {
 
             TextField("Device name (optional)", text: $deviceName)
                 .padding()
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.pingTextField, lineWidth: 1)
-                )
+                .background(RoundedRectangle(cornerRadius: 8).stroke(Color.pingTextField, lineWidth: 1))
 
-            Button {
-                Task { await register() }
-            } label: {
-                Text("Register passkey")
+            if let errorMessage {
+                ErrorMessageView(message: errorMessage)
+                Button("Try again") { startRegistration() }
+                    .buttonStyle(PingPrimaryButtonStyle())
+                // The SDK has already written the registration error outcome.
+                Button("Continue") { onNext() }
+                    .buttonStyle(.plain)
+            } else {
+                Button("Register passkey") { startRegistration() }
+                    .buttonStyle(PingPrimaryButtonStyle())
+                    .disabled(isRegistering)
             }
-            .buttonStyle(PingPrimaryButtonStyle())
         }
         .padding()
     }
 
-    private func register() async {
-        guard let window = UIApplication.shared.connectedScenes
-            .compactMap({ ($0 as? UIWindowScene)?.windows.first })
-            .first
-        else { return }
-
-        let name = deviceName.isEmpty ? nil : deviceName
-        _ = await callback.register(deviceName: name, window: window)
-        onNext()
+    private func startRegistration() {
+        Task { @MainActor in
+            guard let window = UIApplication.shared.connectedScenes
+                .compactMap({ ($0 as? UIWindowScene)?.windows.first })
+                .first else {
+                errorMessage = "Unable to find an active application window."
+                return
+            }
+            isRegistering = true
+            defer { isRegistering = false }
+            let name = deviceName.isEmpty ? nil : deviceName
+            switch await callback.register(deviceName: name, window: window) {
+            case .success:
+                if !Task.isCancelled { onNext() }
+            case .failure(let error):
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }

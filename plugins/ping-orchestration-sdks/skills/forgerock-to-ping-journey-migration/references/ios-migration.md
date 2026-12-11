@@ -65,7 +65,7 @@ targets: [
 dependencies: [
     .package(
         url: "https://github.com/ForgeRock/ping-ios-sdk",
-        from: "2.0.0"
+        from: "2.3.0"
     )
 ],
 targets: [
@@ -108,6 +108,8 @@ platforms: [
     .iOS(.v16)  // Updated from .iOS(.v12) in Legacy SDK
 ]
 ```
+
+**Note**: Swift Package Manager is the only way to install the Modern SDK; CocoaPods distribution was removed in 2.3.0. If the app uses CocoaPods, remove the ForgeRock pods from the `Podfile` and add the `ping-ios-sdk` package (`from: "2.3.0"`) instead.
 
 ## Example: SDK Import Changes
 
@@ -227,7 +229,7 @@ let node = await journey.start(journeyName)
 switch node {
 case let continueNode as ContinueNode:
     // Process callbacks
-    handleCallbacks(continueNode)
+    await handleCallbacks(continueNode)
     
 case let successNode as SuccessNode:
     print("Authentication successful")
@@ -502,9 +504,9 @@ if let user = await journey.journeyUser() {
     
     switch result {
     case .success(let token):
-        print("Access Token: \(token.value)")
-        print("Expires In: \(token.expiresIn ?? 0)")
-        print("Token Type: \(token.tokenType)")
+        print("Access Token: \(token.accessToken)")
+        print("Expires In: \(token.expiresIn)")
+        print("Token Type: \(token.tokenType ?? "N/A")")
     case .failure(let error):
         print("Error retrieving token: \(error)")
     }
@@ -560,7 +562,7 @@ if let user = await journey.journeyUser() {
     switch result {
     case .success(let newToken):
         print("Token refreshed successfully")
-        print("New Access Token: \(newToken.value)")
+        print("New Access Token: \(newToken.accessToken)")
     case .failure(let error):
         print("Error refreshing token: \(error)")
     }
@@ -593,7 +595,7 @@ FRUser.browser()?
 ```swift
 import PingOidc
 
-let oidcLogin = OidcWeb.createOidcWeb { config in
+let oidcLogin = OidcWebClient.createOidcWebClient { config in
     config.browserMode = .login
     config.browserType = .authSession
     config.logger = LogManager.standard
@@ -607,15 +609,23 @@ let oidcLogin = OidcWeb.createOidcWeb { config in
 }
 
 do {
-    let user = try await oidcLogin.authorize(presentingViewController: self)
-    print("Login successful")
+    // The SDK presents the browser from the key window, so no presenting view controller is passed.
+    // authorize() returns Result<User, OidcError> and throws only if the client cannot be initialized.
+    let loginResult = try await oidcLogin.authorize()
     
-    let result = await user.token()
-    switch result {
-    case .success(let token):
-        print("Access Token: \(token.value)")
+    switch loginResult {
+    case .success(let user):
+        print("Login successful")
+
+        let result = await user.token()
+        switch result {
+        case .success(let token):
+            print("Access Token: \(token.accessToken)")
+        case .failure(let error):
+            print("Error retrieving token: \(error)")
+        }
     case .failure(let error):
-        print("Error retrieving token: \(error)")
+        print("Login error: \(error)")
     }
 } catch {
     print("Login error: \(error)")
@@ -675,12 +685,15 @@ if let deviceBindingCallback = callback as? DeviceBindingCallback {
 
 ```swift
 if let bindingCallback = callback as? DeviceBindingCallback {
-    do {
-        let result = await callback.bind { config in
-                config.deviceName = "My Device"
-            }
+    // bind() returns a Result and does not throw
+    let result = await bindingCallback.bind { config in
+        config.deviceName = "My Device"
+    }
+
+    switch result {
+    case .success:
         print("Device binding successful")
-    } catch {
+    case .failure(let error):
         print("Device binding failed: \(error)")
     }
 }
@@ -754,16 +767,24 @@ import PingProtect
 
 // Initialize callback (async/await)
 if let protectInitCallback = callback as? PingOneProtectInitializeCallback {
-    // start() does not throw errors
-    await protectInitCallback.start()
-    print("PingOne Protect initialized successfully")
+    switch await protectInitCallback.start() {
+    case .success:
+        print("PingOne Protect initialized successfully")
+    case .failure(let error):
+        print("PingOne Protect initialization failed: \(error.localizedDescription)")
+        // Continue only under the application's explicit failure policy; never report success.
+    }
 }
 
 // Evaluate callback (async/await)
 if let protectEvalCallback = callback as? PingOneProtectEvaluationCallback {
-    // collect() does not throw errors (not getData)
-    await protectEvalCallback.collect()
-    print("PingOne Protect evaluation completed")
+    switch await protectEvalCallback.collect() {
+    case .success:
+        print("PingOne Protect evaluation completed")
+    case .failure(let error):
+        print("PingOne Protect evaluation failed: \(error.localizedDescription)")
+        // Continue only under the application's explicit failure policy; never report success.
+    }
 }
 ```
 
@@ -1098,11 +1119,11 @@ func application(
     
     Task {
         // Extract suspendedId from URL and resume flow
-        let node = await journey.resume(uri: resumeURL)
+        let node = await journey.resume(resumeURL)
         
         switch node {
         case let continueNode as ContinueNode:
-            handleCallbacks(continueNode)
+            await handleCallbacks(continueNode)
         case let successNode as SuccessNode:
             print("Authentication successful")
         case let failureNode as FailureNode:
@@ -1142,7 +1163,7 @@ if let user = await journey.journeyUser() {
     let result = await user.token()
     switch result {
     case .success(let token):
-        print("Has access token: \(token.value)")
+        print("Has access token: \(token.accessToken)")
     case .failure(let error):
         print("Error retrieving token: \(error)")
     }
@@ -1179,7 +1200,7 @@ if let successNode = node as? SuccessNode {
         let result = await user.token()
         switch result {
         case .success(let token):
-            print("Access token: \(token.value)")
+            print("Access token: \(token.accessToken)")
         case .failure(let error):
             print("Error retrieving token: \(error)")
         }
@@ -1292,7 +1313,7 @@ let journey = Journey.createJourney { config in
 | Legacy Module | Modern Module(s) |
 |---------------|------------------|
 | `FRCore` | `PingLogger`, `PingStorage`, `PingNetwork`, `PingCommons` |
-| `FRAuth` | `PingOrchestrate`, `PingJourney`, `PingOidc` |
+| `FRAuth` | `PingOrchestrate`, `PingJourney`, `PingOidc` (add `PingDeviceProfile` explicitly if your journeys use the Device Profile Collector node — no longer transitively included since `2.2.0`) |
 | `FRDeviceBinding` | `PingBinding` |
 | `FRProximity` | `PingDeviceProfile` |
 | `FRAuthenticator` | `PingOath`, `PingPush` |
@@ -1322,5 +1343,5 @@ The Modern SDK uses specific properties for each callback type instead of generi
 |-----------|----------|------|-------------|
 | `SuccessNode` | N/A | - | Authentication succeeded |
 | `ContinueNode` | `callbacks` | `[Callback]` | Array of callbacks to process |
-| `FailureNode` | `cause` | `String` | Failure cause (did not exist in Legacy SDK) |
+| `FailureNode` | `cause` | `Error` | Failure cause (did not exist in Legacy SDK) |
 | `ErrorNode` | `message` | `String` | Error message (did not exist in Legacy SDK) |

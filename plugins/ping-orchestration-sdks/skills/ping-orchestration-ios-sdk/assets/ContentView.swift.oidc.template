@@ -17,7 +17,7 @@ struct ContentView: View {
             case .failure(let oidcError):
                 LoginView(
                     isLoading: oidcLoginViewModel.isLoading,
-                    errorMessage: oidcError.localizedDescription,
+                    errorMessage: oidcLoginViewModel.errorMessage(for: oidcError),
                     onAuthorize: { Task { await oidcLoginViewModel.authorize() } }
                 )
             case .none:

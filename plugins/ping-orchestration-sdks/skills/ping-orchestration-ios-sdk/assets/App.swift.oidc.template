@@ -1,30 +1,39 @@
 /*
  * PLACEHOLDER_APP_NAMEApp.swift
  *
- * App entry point — wires the OIDC browser redirect flow.
- * .onOpenURL forwards the redirect URI back to the SDK.
- * .onChange(of: scenePhase) resumes a browser session when the app returns to the foreground.
+ * App entry point with browser-specific OIDC redirect handling.
+ * OpenURLMonitor is needed for custom schemes used by SFSafariViewController or the native browser,
+ * and for HTTPS Universal Links used by either of those browser types.
+ * Native-browser activation handling treats a return without a redirect as cancellation.
  */
 
 import SwiftUI
+// PLACEHOLDER_OIDC_BROWSER_IMPORT_BEGIN
 import PingBrowser
+// PLACEHOLDER_OIDC_BROWSER_IMPORT_END
 
 @main
 struct PLACEHOLDER_APP_NAMEApp: App {
+// PLACEHOLDER_OIDC_NATIVE_ACTIVATION_BEGIN
     @Environment(\.scenePhase) private var scenePhase
+// PLACEHOLDER_OIDC_NATIVE_ACTIVATION_END
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+// PLACEHOLDER_OIDC_URL_HANDLING_BEGIN
                 .onOpenURL { url in
                     OpenURLMonitor.shared.handleOpenURL(url)
                 }
+// PLACEHOLDER_OIDC_URL_HANDLING_END
+// PLACEHOLDER_OIDC_NATIVE_ACTIVATION_BEGIN
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active,
                        BrowserLauncher.currentBrowser.isInProgress {
                         BrowserLauncher.currentBrowser.handleAppActivation()
                     }
                 }
+// PLACEHOLDER_OIDC_NATIVE_ACTIVATION_END
         }
     }
 }
