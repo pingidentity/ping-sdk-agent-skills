@@ -33,6 +33,8 @@ compatibility:
 
 ## Skill Parameters
 
+For Journey inquiry and manipulation, use the AIC Remote MCP Server when available; otherwise, use local manifests and Journey exports.
+
 This skill accepts an optional argument string when invoked as `/ping-orchestration-ios-sdk <args>`.
 
 ### No-arg Invocation — Wizard Mode
