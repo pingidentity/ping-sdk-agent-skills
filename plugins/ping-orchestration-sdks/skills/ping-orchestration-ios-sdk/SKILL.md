@@ -1,34 +1,20 @@
 ---
 name: ping-orchestration-ios-sdk
 description: >-
-  Guide for building iOS apps that integrate with the Ping Orchestration iOS SDK
-  (also referred to as the Ping Identity iOS SDK, formerly the ForgeRock iOS SDK
-  / forgerock-ios-sdk; Swift Package: `Ping/ping-ios-sdk`; modules: `PingJourney`,
-  `PingDavinci`, `PingOidc`, `PingExternalIdP`, `PingProtect`, `PingOath`, `PingLogger`,
-  `PingStorage`). Use this skill whenever the user is: (1) building any iOS app that
-  authenticates against PingOne, PingOne Advanced Identity Cloud (AIC), PingAM, or
-  DaVinci using Journey, DaVinci, or OIDC flows; (2) configuring modules (Journey,
-  DaVinci, OIDC, FIDO/passkeys, Protect, ExternalIdP, OATH, Push); (3) rendering
-  Journey callbacks or DaVinci collectors in SwiftUI; (4) troubleshooting Ping
-  authentication flows in an iOS app; (5) setting up token or session storage with
-  `KeychainStorage`; (6) scaffolding a new Xcode project for a Ping-authenticated
-  app; (7) applying Ping Identity branding to a sample app; (8) implementing OIDC
-  centralized login with `OidcWebClient`, configuring `ASWebAuthenticationSession`
-  or `SFSafariViewController`, handling browser redirects, or wiring `onOpenURL`
-  for OAuth 2.0 authorization code flows; (9) analysing a PingAM/AIC Journey export
-  JSON to identify required callbacks and generate a matching iOS sample. Invoke
-  proactively even when the user phrases it loosely — "add PingOne login to my
-  iOS app", "how do I set up Journey in Swift", "add OIDC centralized login",
-  "make this look like a Ping sample app", "use the Ping iOS SDK", "use the
-  PingSDK in my iPhone app", "integrate ping-ios-sdk", or pastes / attaches a
-  Journey export JSON.
+  Build iOS apps with the Ping Orchestration iOS SDK (formerly ForgeRock
+  forgerock-ios-sdk; Swift Package: `Ping/ping-ios-sdk`) using Journey, DaVinci,
+  or OIDC. Use for PingOne, AIC, or PingAM authentication; SwiftUI callback and
+  collector rendering; FIDO/passkeys; Protect, ExternalIdP, device binding, OATH
+  or Push MFA; KeychainStorage; OIDC centralized login and redirects; ForgeRock
+  migration; Journey export analysis; troubleshooting; and automated Xcode
+  project scaffolding and branding. Invoke proactively for requests such as
+  "add PingOne login", "use ping-ios-sdk", "add passkeys or MFA", "add OIDC
+  centralized login", "migrate from ForgeRock", or "create a Ping iOS sample".
 license: MIT
 metadata:
   author: Ping Identity
   version: "1.0.0"
-compatibility:
-  mcp:
-    - xcodebuildmcp  # required for Xcode project scaffolding (see assets/project-scaffolding.md)
+compatibility: "XcodeBuildMCP is required for automated Xcode project scaffolding (see assets/project-scaffolding.md)."
 ---
 
 ## Skill Parameters
