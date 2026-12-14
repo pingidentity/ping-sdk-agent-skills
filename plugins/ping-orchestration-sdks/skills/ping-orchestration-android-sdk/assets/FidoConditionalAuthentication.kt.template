@@ -1,0 +1,254 @@
+/*
+ * FidoConditionalAuthentication.kt
+ *
+ * Android Orchestration SDK 2.3.0 Journey conditional-passkey example.
+ * Requires Compose, androidx.credentials, lifecycle runtime compose, and the fido artifact.
+ * onNext must invoke ContinueNode.next() once in a lifecycle/ViewModel-owned operation.
+ * Never log assertions, credential responses, or request JSON.
+ */
+
+package PLACEHOLDER_PACKAGE_NAME.journey.callback
+
+import android.text.InputType
+import android.view.autofill.AutofillManager
+import android.widget.EditText
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.widget.doAfterTextChanged
+import androidx.credentials.pendingGetCredentialRequest
+import com.pingidentity.fido.FidoPendingAuthentication
+import com.pingidentity.fido.FidoPendingAuthenticationCancelledException
+import com.pingidentity.fido.isConditionalMediationSupported
+import com.pingidentity.fido.journey.FidoAuthenticationCallback
+import com.pingidentity.journey.callback.NameCallback
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+/**
+ * Renders the server-marked username field, conditional passkey request, and optional modal button.
+ * The callback itself writes a successful Journey WebAuthn outcome; onNext only advances that outcome.
+ */
+@Composable
+fun FidoConditionalAuthentication(
+    callback: FidoAuthenticationCallback,
+    usernameCallback: NameCallback,
+    onNext: () -> Unit,
+    onError: (Throwable) -> Unit,
+) {
+    // A reused composition slot must not let an old callback's modal result advance a new node.
+    key(callback, usernameCallback) {
+        FidoConditionalAuthenticationContent(callback, usernameCallback, onNext, onError)
+    }
+}
+
+@Composable
+private fun FidoConditionalAuthenticationContent(
+    callback: FidoAuthenticationCallback,
+    usernameCallback: NameCallback,
+    onNext: () -> Unit,
+    onError: (Throwable) -> Unit,
+) {
+    val currentOnNext by rememberUpdatedState(onNext)
+    val currentOnError by rememberUpdatedState(onError)
+    val scope = rememberCoroutineScope()
+
+    var pending by remember { mutableStateOf<FidoPendingAuthentication?>(null) }
+    var usernameView by remember { mutableStateOf<EditText?>(null) }
+    var modalInProgress by remember { mutableStateOf(false) }
+    var automaticFallbackAttempted by remember { mutableStateOf(false) }
+    var showRecoveryButton by remember { mutableStateOf(false) }
+    var outcomeSubmitted by remember { mutableStateOf(false) }
+
+    val hasConditionalTarget = "username" in usernameCallback.autocompleteValues &&
+        "webauthn" in usernameCallback.autocompleteValues
+    val conditionalEnabled = isConditionalMediationSupported &&
+        hasConditionalTarget && callback.isConditionalMediationRequested
+
+    // Always detach before cancelling/replacing. A cancelled request still attached to a View
+    // cannot deliver into a newer ceremony. All callers run on Compose's main-thread scope.
+    fun replacePending(replacement: FidoPendingAuthentication?) {
+        if (pending === replacement) return
+        usernameView?.pendingGetCredentialRequest = null
+        pending?.cancel()
+        pending = replacement
+        usernameView?.pendingGetCredentialRequest = replacement?.request
+    }
+
+    fun submitSuccessOnce() {
+        if (outcomeSubmitted) return
+        outcomeSubmitted = true
+        replacePending(null)
+        currentOnNext()
+    }
+
+    fun startModal(automatic: Boolean = false) {
+        if (modalInProgress || outcomeSubmitted) return
+        if (automatic) {
+            if (automaticFallbackAttempted) return
+            automaticFallbackAttempted = true
+        }
+        showRecoveryButton = false
+        modalInProgress = true
+        replacePending(null) // authenticate() would also supersede it; detach eagerly.
+        scope.launch {
+            val result = callback.authenticate { useFido2ApiClient = false }
+            currentCoroutineContext().ensureActive()
+            modalInProgress = false
+            result.onSuccess { submitSuccessOnce() }
+                .onFailure { error ->
+                    currentOnError(error)
+                    if (automaticFallbackAttempted && callback.isConditionalMediationRequested &&
+                        !callback.manualButtonEnabled
+                    ) {
+                        // Never submit an error outcome or loop automatic attempts. Every failed
+                        // explicit retry returns to this recovery action, even if setup also fails.
+                        showRecoveryButton = true
+                    } else if (conditionalEnabled && !outcomeSubmitted) {
+                        // A manual modal superseded conditional mediation; restore its request.
+                        createPending()
+                    }
+                }
+        }
+    }
+
+    fun createPending() {
+        if (!conditionalEnabled || outcomeSubmitted || modalInProgress) return
+        callback.pendingAuthenticate { useFido2ApiClient = false }
+            .onSuccess { replacement -> replacePending(replacement) }
+            .onFailure throwable@{ error ->
+                replacePending(null)
+                if (error is FidoPendingAuthenticationCancelledException) {
+                    // CANCELLED/SUPERSEDED are teardown, not an authentication failure.
+                    return@throwable
+                }
+                currentOnError(error)
+                if (!callback.manualButtonEnabled) startModal(automatic = true)
+            }
+    }
+
+    // Run once per keyed callback. If no usable pending request is possible and the server hid
+    // the manual button, make exactly one automatic modal attempt instead of dead-ending the node.
+    LaunchedEffect(Unit) {
+        when {
+            conditionalEnabled -> createPending()
+            callback.isConditionalMediationRequested && !callback.manualButtonEnabled ->
+                startModal(automatic = true)
+        }
+    }
+
+    // One lifecycle-owned awaiter for the one current request. Replacing pending cancels this
+    // effect's old coroutine; the identity check also rejects a late result racing that teardown.
+    LaunchedEffect(pending) {
+        val awaited = pending ?: return@LaunchedEffect
+        val result = awaited.await()
+        currentCoroutineContext().ensureActive()
+        if (pending !== awaited || outcomeSubmitted) return@LaunchedEffect
+        result.onSuccess {
+            // The callback has already written the Journey outcome. Do not write it again.
+            submitSuccessOnce()
+        }.onFailure { error ->
+            // Coroutine cancellation is thrown above by ensureActive(); a pending cancellation
+            // arrives here as Result.failure. Neither is an authentication failure.
+            if (error is CancellationException ||
+                error is FidoPendingAuthenticationCancelledException
+            ) return@onFailure
+            replacePending(null)
+            currentOnError(error)
+            if (callback.isConditionalMediationRequested && !callback.manualButtonEnabled) {
+                if (automaticFallbackAttempted) {
+                    showRecoveryButton = true
+                } else {
+                    startModal(automatic = true)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            usernameView?.pendingGetCredentialRequest = null
+            usernameView = null
+            pending?.cancel()
+            pending = null
+            // scope, LaunchedEffect awaiters, and modal jobs are cancelled with this composition.
+        }
+    }
+
+    Column {
+        if (hasConditionalTarget) {
+            // pendingGetCredentialRequest is View-only; no pure-Compose Modifier equivalent exists.
+            AndroidView(
+                modifier = Modifier.fillMaxWidth(),
+                factory = { context ->
+                    EditText(context).apply {
+                        hint = usernameCallback.prompt
+                        inputType = InputType.TYPE_CLASS_TEXT
+                        maxLines = 1
+                        importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES
+                        if (usernameCallback.autocompleteValues.isNotEmpty()) {
+                            setAutofillHints(*usernameCallback.autocompleteValues.toTypedArray())
+                        }
+                        setText(usernameCallback.name)
+                        doAfterTextChanged { value ->
+                            usernameCallback.name = value?.toString().orEmpty()
+                        }
+                        setOnFocusChangeListener { view, hasFocus ->
+                            if (hasFocus) {
+                                // Dismissal ends an autofill session without completing await().
+                                // A fresh session can redeliver the request still on this View.
+                                context.getSystemService(AutofillManager::class.java)
+                                    ?.requestAutofill(view)
+                            }
+                        }
+                        usernameView = this
+                        pendingGetCredentialRequest = pending?.request
+                    }
+                },
+                update = { view ->
+                    usernameView = view
+                    view.pendingGetCredentialRequest = pending?.request
+                    if (view.text.toString() != usernameCallback.name) {
+                        view.setText(usernameCallback.name)
+                    }
+                },
+            )
+        }
+
+        // Normally a conditional server controls this button. showRecoveryButton is deliberately
+        // different: after the one automatic degraded-mode attempt fails or is cancelled, only an
+        // explicit user retry can reopen Credential Manager; retries never loop or auto-advance.
+        if (!callback.isConditionalMediationRequested || callback.manualButtonEnabled || showRecoveryButton) {
+            Button(
+                enabled = !modalInProgress && !outcomeSubmitted,
+                onClick = { startModal() },
+            ) {
+                Text(
+                    when {
+                        modalInProgress -> "Authenticating…"
+                        showRecoveryButton -> "Retry passkey"
+                        else -> "Use a passkey"
+                    }
+                )
+            }
+        }
+
+        if (modalInProgress) CircularProgressIndicator()
+    }
+}

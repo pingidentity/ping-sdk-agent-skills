@@ -1,0 +1,129 @@
+/*
+ * OidcRar.kt
+ *
+ * Android Orchestration SDK 2.3.0 integration-shaped example.
+ * Keeps an existing browser-login token and a RAR token in independent storage.
+ * Replace every <...> placeholder and install the oidc and browser SDK artifacts.
+ * Do not log tokens, authorization details, OAuth responses, or authorization requests.
+ */
+
+package PLACEHOLDER_PACKAGE_NAME.auth
+
+import com.pingidentity.oidc.AuthorizationDetail
+import com.pingidentity.oidc.OidcWebClient
+import com.pingidentity.oidc.Token
+import com.pingidentity.oidc.User
+import com.pingidentity.oidc.module.Oidc
+import com.pingidentity.utils.Result
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonPrimitive
+
+private const val CLIENT_ID = "<oauth_client_id>"
+private const val DISCOVERY_ENDPOINT = "<discovery_endpoint>"
+private const val REDIRECT_URI = "<redirect_uri>"
+
+// Token A: the original browser login has its own encrypted DataStore token slot.
+val normalOidcClient = OidcWebClient {
+    module(Oidc) {
+        clientId = CLIENT_ID
+        discoveryEndpoint = DISCOVERY_ENDPOINT
+        redirectUri = REDIRECT_URI
+        scopes = mutableSetOf("openid", "profile")
+        storage {
+            fileName = "com.example.myapp.login.tokens"
+        }
+    }
+}
+
+// Token B: a separate client AND fileName prevent RAR authorization from replacing/revoking A.
+val rarOidcClient = OidcWebClient {
+    module(Oidc) {
+        clientId = CLIENT_ID
+        discoveryEndpoint = DISCOVERY_ENDPOINT
+        redirectUri = REDIRECT_URI
+        scopes = mutableSetOf("openid", "profile")
+        storage {
+            fileName = "com.example.myapp.rar.tokens"
+        }
+    }
+}
+
+private val transactionDetails = AuthorizationDetail(
+    type = "<server_defined_authorization_type>",
+    actions = listOf("<server_defined_action>"),
+    locations = listOf("<resource_server_url>"),
+    datatypes = listOf("<server_defined_datatype>"),
+    privileges = listOf("<server_defined_privilege>"),
+    additionalFields = mapOf(
+        "<server_defined_extension>" to JsonPrimitive("<server_defined_value>"),
+    ),
+)
+
+// Call from a lifecycle-owned coroutine. Disable the triggering UI until the suspend call returns.
+// Repeating authorization on the same browser client revokes/replaces that client's own token.
+suspend fun authorizeOriginalLogin(): kotlin.Result<User> = normalOidcClient.authorize()
+
+suspend fun authorizeRichTransaction(): kotlin.Result<User> = rarOidcClient.authorize {
+    authorizationDetails(transactionDetails)
+}
+
+// Retrieve the appropriate Token for each API call. Never log the Token or its fields.
+// Handle failure in UI/recovery logic without echoing sensitive server responses.
+private suspend fun tokenFor(user: User?): Token? {
+    val result = user?.token() ?: return null
+    return when (result) {
+        is Result.Success -> result.value
+        is Result.Failure -> {
+            // Branch on result.value (OidcError) and request reauthentication when required.
+            null
+        }
+    }
+}
+
+suspend fun tokenForOriginalApiCall(): Token? = tokenFor(normalOidcClient.user())
+
+suspend fun tokenForRarAuthorizedApiCall(): Token? = tokenFor(rarOidcClient.user())
+
+// Independent revocation: each call affects only its own client's stored token.
+suspend fun revokeOriginalTokenOnly() {
+    normalOidcClient.user()?.revoke()
+}
+
+suspend fun revokeRarTokenOnly() {
+    rarOidcClient.user()?.revoke()
+}
+
+// Full logout requires both calls. Invoke and handle failures independently so a failure in
+// one workflow does not silently skip the other. Neither workflow sees the other's storage.
+// Storage isolation does not separate the shared Custom Tabs browser session/SSO cookies.
+suspend fun logoutOriginalSession() {
+    normalOidcClient.user()?.logout()
+}
+
+suspend fun logoutRarSession() {
+    rarOidcClient.user()?.logout()
+}
+
+// Attempt both after ordinary independent failures and preserve them for host recovery.
+// Coroutine cancellation is control flow: rethrow immediately without starting the other call.
+suspend fun logoutBothSessions() {
+    val failures = mutableListOf<Throwable>()
+    try {
+        logoutOriginalSession()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        failures += error
+    }
+    try {
+        logoutRarSession()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        failures += error
+    }
+    failures.firstOrNull()?.let { first ->
+        failures.drop(1).forEach(first::addSuppressed)
+        throw first
+    }
+}
