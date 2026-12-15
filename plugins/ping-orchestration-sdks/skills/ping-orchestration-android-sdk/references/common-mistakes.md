@@ -12,8 +12,15 @@
 | `node ==` comparison fails | `Node` has no `equals()` — use `counter: Int` in state |
 | HTTP 401 on Ping SDK artifacts | SDK 2.0.0+ is on Maven Central; remove any custom `maven { }` block |
 | Wrong MFA artifact IDs | `com.pingidentity.sdks:push` and `:oath` — not `mfa-push`/`mfa-oath` |
-| `androidx.browser`/`core` AAR metadata fail | Requires AGP 8.9.1+ and `compileSdk = 36` |
-| K2 compiler crash (`FirIncompatibleClassExpressionChecker`) | Kotlin 2.0.x incompatible with AGP 8.9.1 — use `kotlin = "2.1.21"` |
+| `androidx.browser`/`core` AAR metadata fail | Use the 2.3.0 baseline: AGP 9.2.1 and `compileSdk = 37`; do not carry forward older compile-SDK workarounds |
+| K2 compiler crash (`FirIncompatibleClassExpressionChecker`) | Remove the old Kotlin 2.1.21/AGP 8.9.1 workaround; use Kotlin 2.2.10 with AGP 9.2.1 and Gradle wrapper 9.6.1 |
+| Catching `IllegalStateException`, or generating caller-side state/PKCE | Missing/mismatched state now fails with `AuthorizeException`; use SDK-generated `SecureRandom` state and S256 PKCE without a custom weak-random workaround |
+| Parsing browser redirect query parameters manually | 2.3.0 reads authorization codes and OAuth server errors from the query or fragment; server errors surface in `AuthorizeException` |
+| Push expiry always measured from local `createdAt` | Use `PushNotification.expired`: valid server `sentAt` wins; missing, malformed, non-finite, zero, or negative timestamps fall back to `createdAt` |
+| DaVinci phone prefill loses its extension UI | Preserve `extensionLabel`; prefill also populates `countryCode`, `phoneNumber`, and `extension`. Render extension input from `showExtension` and retain `extensionLabel` |
+| Catching `MissingFieldException` from `ErrorNode.details()` | 2.3.0 returns decodable entries and skips malformed ones; missing/empty/no-valid details return an empty list without that exception |
+| Branching Recognize on native Keyless codes | Branch on `RecognizeException.code`, `.name`, or shared `SharedErrorCode`; reserve native `sdkCode` for diagnostics. Constructor fields are `(code, name = null, message, sdkCode = null, debuggingInfo, cause = null)` |
+| Adding security/toolchain dependency pins blindly | Upgrade to SDK 2.3.0. Signals is 5.4.1; commons-codec is 1.23.0 and Bouncy Castle build pins are 1.87—not universal app dependencies. See [the release matrix](release-2.3.md) |
 | Missing `gradle.properties` | Add `android.useAndroidX=true` + `android.enableJetifier=true` at project root |
 | `menuAnchor()` deprecation | Use `Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable)` |
 | DaVinci vs Journey Oidc import conflict | `com.pingidentity.davinci.module.Oidc` vs `com.pingidentity.journey.module.Oidc` |

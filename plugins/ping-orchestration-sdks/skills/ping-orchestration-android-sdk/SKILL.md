@@ -1,29 +1,13 @@
 ---
 name: ping-orchestration-android-sdk
 description: >-
-  Guide for building Android apps that integrate with the Ping Orchestration Android SDK
-  (also referred to as the Ping Identity Android SDK, formerly the ForgeRock Android SDK
-  / forgerock-android-sdk; Gradle artifact: `com.pingidentity.sdks:android`; modules:
-  `journey`, `davinci`, `oidc`, `fido`, `protect`, `externalidp`, `binding`, `oath`,
-  `push`). Covers both new project scaffolding and adding the SDK to an existing app.
-  Use this skill whenever the user is: (1) building any Android app that authenticates
-  against PingOne, PingOne Advanced Identity Cloud (AIC), PingAM, or DaVinci using
-  Journey, DaVinci, or OIDC flows; (2) configuring SDK modules (Journey, DaVinci, OIDC,
-  FIDO/passkeys, Protect, ExternalIdP, OATH, Push, Device Binding); (3) rendering Journey
-  callbacks or DaVinci collectors in Jetpack Compose; (4) troubleshooting Ping
-  authentication flows in an Android app; (5) setting up token or session storage with
-  `EncryptedDataStore`; (6) scaffolding a new Android/Kotlin project for a
-  Ping-authenticated app; (7) implementing OIDC centralized login with `OidcWebClient`,
-  handling browser redirects, or wiring the redirect URI intent filter for OAuth 2.0
-  authorization code flows. Invoke proactively even when the user phrases it loosely —
-  "add PingOne login to my Android app", "how do I set up Journey in Android", "how do I
-  add OIDC centralized login", "make this look like a Ping sample app", "use the Ping
-  Android SDK", "integrate pingidentity sdk on Android", "use forgerock-android-sdk",
-  or "migrate from ForgeRock to Ping on Android".
+  Build, scaffold, upgrade, or troubleshoot Android apps with Ping Orchestration
+  SDK 2.3.0. Covers Journey and DaVinci Compose authentication, OIDC, RFC 9396 RAR,
+  FIDO passkeys and conditional UI, MFA, ExternalIdP, Protect, and secure storage.
 license: MIT
 metadata:
   author: Ping Identity
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 ## Skill Parameters
@@ -57,12 +41,17 @@ Ask all required parameters in a single `AskUserQuestion`. Show defaults where t
 | `clientId` | Yes | — | OAuth 2.0 Client ID |
 | `discoveryEndpoint` | Yes | — | Full `.well-known/openid-configuration` URL |
 | `redirectUri` | Yes | `com.example.myapp:/oauth2redirect` | OAuth 2.0 redirect URI (must match manifest scheme) |
-| `scopes` | No | `openid profile email` | Space-separated OAuth 2.0 scopes |
+| `scopes` | No | `openid profile email` | Space-separated OAuth 2.0 scopes; RAR is configured separately |
+| `rarEnabled` | No | `false` | Add RFC 9396 authorization details (OIDC Web per-call or module-level; Journey module-level only) |
+| `rarType` | RAR only | — | Authorization-detail `type` defined by the server/API profile; not an SDK enum |
+| `rarActions`, `rarLocations`, `rarDatatypes`, `rarPrivileges` | No | — | Optional comma-separated common RAR fields, collected individually |
+| `rarExtensionJson` | No | `{}` | Optional JSON object of type-specific `additionalFields`; no secrets in generated source |
 | `serverUrl` | Journey only | — | PingAM/AIC base URL (no trailing `/`) |
 | `realm` | Journey only | `alpha` | Authentication realm |
 | `cookieName` | Journey only | `iPlanetDirectoryPro` | SSO cookie name |
 | `journeyName` | Journey only | `Login` | Journey tree name |
 | `callbackTier` | Journey/DaVinci | — | `basic`, `standard`, or `full` (see Section 11) |
+| `conditionalPasskeys` | No | `false` | Android 15+ conditional UI for Journey or an explicitly selected low-level FIDO integration only |
 | `packageName` | Yes (A only) | — | Android package name, e.g. `com.example.myapp` |
 | `outputPath` | Yes (A only) | — | Absolute path for project output |
 
@@ -71,6 +60,11 @@ Ask all required parameters in a single `AskUserQuestion`. Show defaults where t
 - `discoveryEndpoint` must end with `/.well-known/openid-configuration`.
 - `serverUrl` (Journey) must start with `https://` and have no trailing `/`.
 - `scopes` must include `openid`. If missing, prepend it and warn.
+- When `rarEnabled = true`, ask the RAR follow-up questions and require a non-blank `rarType`. Parse optional lists into strings and `rarExtensionJson` into `Map<String, JsonElement>` for `additionalFields`; reject malformed/non-object extension JSON before generation.
+- Never add authorization details to `scopes`. Do not invent transaction types or present SDK-defined transaction choices; confirm the server's expected type and extension schema.
+- For Journey, generate only module-level `authorizationDetails` and disclose that 2.3.0 has no per-Journey-run RAR API. For OIDC Web, use the typed per-call API when requests vary.
+- Preserve an existing login token by generating separate normal/RAR `OidcWebClient` instances with distinct storage `fileName` values; use the Section 10 reference/template.
+- Offer `conditionalPasskeys` only for Journey or an explicitly selected low-level `FidoClient` integration. For Journey, require the marked `NameCallback` (`autocompleteValues` contains `username` and `webauthn`) and generate [assets/FidoConditionalAuthentication.kt.template](assets/FidoConditionalAuthentication.kt.template). For low-level FIDO, use only the [low-level reference section](references/fido-conditional-ui.md#low-level-fidoclient): show pending attachment/awaiting and caller-owned result mapping, with no `NameCallback`, `ContinueNode`, or Journey `next()`. Never generate that Journey template for low-level FIDO. Do not offer either path for DaVinci: 2.3.0 exposes no public conditional/pending collector API.
 
 **Step W3 — Confirm and generate.** Summarise values in a short table, ask "Ready to generate — does this look right?", then proceed.
 
@@ -87,13 +81,13 @@ Ask all required parameters in a single `AskUserQuestion`. Show defaults where t
    ```
    Missing this = build fails with AndroidX classpath wall.
 
-3. **`gradlew` wrapper** — omit from scaffolded output; tell user to open in Android Studio first.
+3. **`gradlew` wrapper** — omit from scaffolded output; tell the user to open in Android Studio first with JDK 17+ and use Gradle wrapper 9.6.1.
 
 4. **`ExposedDropdownMenuBox` anchor** — use `Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable)`, import `androidx.compose.material3.MenuAnchorType`. No-arg overload deprecated in Material3 1.3.x.
 
-5. **Versions baseline** — `agp = "8.9.1"`, `kotlin = "2.1.21"`, `compileSdk = 36`, `targetSdk = 36`. AGP 8.9.1 requires Kotlin 2.1.x (2.0.x → K2 crash `FirIncompatibleClassExpressionChecker`). `androidx.browser:1.9.0` and `androidx.core:1.17.0+` require AGP 8.9.1+ and `compileSdk 36`.
+5. **Versions baseline** — `agp = "9.2.1"`, `kotlin = "2.2.10"`, Gradle wrapper `9.6.1` (JDK 17+), `compileSdk = 37`, `targetSdk = 37`.
 
-6. **`minSdk` floor** — Journey: `minSdk = 29`. DaVinci/OIDC: `minSdk = 28`.
+6. **`minSdk` floor** — `minSdk = 29` for every supported flow, including Journey, DaVinci, and OIDC.
 
 7. **Ping Identity branding** — always apply. Read `assets/Theme.kt.template`, write to `ui/theme/PingTheme.kt`, substitute `PLACEHOLDER_PACKAGE_NAME`. Copy `assets/ping_logo.png` to `app/src/main/res/drawable/`.
 
@@ -107,9 +101,9 @@ Ask all required parameters in a single `AskUserQuestion`. Show defaults where t
 
 ## Flow Types
 
-**Journey (native)** — Compose UI in-app, callbacks, targets PingOne AIC / PingAM.
-**DaVinci** — Like Journey but targets PingOne DaVinci; uses collectors, no `serverUrl`/`realm`/`cookie`.
-**OIDC Web** — Browser via Custom Tabs; wire redirect URI intent filter.
+**Journey (native)** — Compose UI in-app, callbacks, targets PingOne AIC / PingAM. Android 15+ passkey autofill uses released conditional UI support when the server requests it and marks the username field; retain server-controlled modal fallback plus the documented degraded-mode retry. Use [references/fido-conditional-ui.md](references/fido-conditional-ui.md) and [assets/FidoConditionalAuthentication.kt.template](assets/FidoConditionalAuthentication.kt.template). RAR is limited to module-level OIDC configuration in 2.3.0.
+**DaVinci** — Like Journey but targets PingOne DaVinci; uses collectors, no `serverUrl`/`realm`/`cookie`. Keep released modal passkey authentication; 2.3.0 has no public DaVinci conditional/pending collector API.
+**OIDC Web** — Browser via Custom Tabs; wire redirect URI intent filter. RFC 9396 RAR supports configured and per-call authorization details, granted details on `Token`, PAR, and independent dual-token storage. See [references/oidc-rar.md](references/oidc-rar.md) and [assets/OidcRar.kt.template](assets/OidcRar.kt.template).
 
 ## Module Map
 
@@ -126,6 +120,7 @@ Ask all required parameters in a single `AskUserQuestion`. Show defaults where t
 | `oath` | TOTP/HOTP — artifact is `oath`, NOT `mfa-oath` |
 | `push` | Push MFA — artifact is `push`, NOT `mfa-push` |
 | `recaptcha-enterprise` | reCAPTCHA Enterprise |
+| `recognize` | 2.3.0 shared error-model upgrade guidance only; no full Recognize scaffold |
 
 ## 1 — Gradle Dependencies
 
@@ -141,22 +136,24 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 android {
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         manifestPlaceholders["appRedirectUriScheme"] = "com.example.myapp"
     }
     buildFeatures { buildConfig = true }
 }
 
+val pingSdkVersion = "2.3.0"
+
 dependencies {
-    implementation("com.pingidentity.sdks:journey:2.0.0")   // or :davinci:2.0.0
-    implementation("com.pingidentity.sdks:fido:2.0.0")
-    implementation("com.pingidentity.sdks:protect:2.0.0")
-    implementation("com.pingidentity.sdks:binding:2.0.0")
-    implementation("com.pingidentity.sdks:device-profile:2.0.0")
-    implementation("com.pingidentity.sdks:external-idp:2.0.0")
+    implementation("com.pingidentity.sdks:journey:$pingSdkVersion")   // or :davinci:$pingSdkVersion
+    implementation("com.pingidentity.sdks:fido:$pingSdkVersion")
+    implementation("com.pingidentity.sdks:protect:$pingSdkVersion")
+    implementation("com.pingidentity.sdks:binding:$pingSdkVersion")
+    implementation("com.pingidentity.sdks:device-profile:$pingSdkVersion")
+    implementation("com.pingidentity.sdks:external-idp:$pingSdkVersion")
 
     val composeBom = platform("androidx.compose:compose-bom:<bom_version>")
     implementation(composeBom)
@@ -167,7 +164,7 @@ dependencies {
 }
 ```
 
-`gradle/libs.versions.toml` baseline: `agp = "8.9.1"`, `kotlin = "2.1.21"`.
+`gradle/libs.versions.toml` baseline: `agp = "9.2.1"`, `kotlin = "2.2.10"`, `pingSdk = "2.3.0"`; use Gradle wrapper `9.6.1` with JDK 17+. Define the Ping SDK version once in the catalog and reference `libs.versions.pingSdk` in generated dependency examples.
 
 ## 2 — AndroidManifest.xml — Redirect URI
 
@@ -350,7 +347,7 @@ fun ContinueNodeView(node: ContinueNode, onNodeUpdated: () -> Unit, onNext: (Con
 | `LabelCollector` | `content` | display only |
 | `SingleSelectCollector` | `label`, `options: List<Option>`, `value: String` | `collector.value = option.value` |
 | `MultiSelectCollector` | `label`, `options: List<Option>`, `value: List<String>` | `collector.value = listOf(...)` |
-| `PhoneNumberCollector` | `label`, `defaultCountryCode`, `countryCode`, `phoneNumber` | set both fields |
+| `PhoneNumberCollector` | `label`, `defaultCountryCode`, `countryCode`, `phoneNumber`, `showExtension`, `extensionLabel`, `extension` | set country code, phone number, and extension; prefill retains `extensionLabel` |
 | `DeviceRegistrationCollector` / `DeviceAuthenticationCollector` | `devices: List<Device>` | `collector.value = device` then `onNext` |
 | `ProtectCollector` | — | `suspend collector.collect()` then `onNext` |
 | `FidoRegistrationCollector` | — | `suspend collector.register()` then `onNext` |
@@ -396,12 +393,14 @@ fun CallbackNodeView(node: ContinueNode, onNodeUpdated: () -> Unit, onNext: () -
 **Callback reference** (exact names, packages, property names, suspend methods — compile errors if guessed wrong): [references/callback-reference.md](references/callback-reference.md)
 
 Key gotchas: `ValidatedUsernameCallback` → `.username` (not `.value`); `TextInputCallback` → `.text`; `ChoiceCallback` → `.selectedIndex`; `TermsAndConditionsCallback` → `.accepted`; `DeviceProfileCallback.collect()`, `DeviceBindingCallback.bind()`, `PingOneProtectInitializeCallback.start()`.
+**Auto-advancing callbacks** — wrap in `LaunchedEffect(callback)`, set `showNext = false`: `PollingWaitCallback`, `DeviceProfileCallback`, `DeviceBindingCallback`, `FidoRegistrationCallback`, `PingOneProtectInitializeCallback`, `PingOneProtectEvaluationCallback`.
 
-**Auto-advancing callbacks** — wrap in `LaunchedEffect(callback)`, set `showNext = false`: `PollingWaitCallback`, `DeviceProfileCallback`, `DeviceBindingCallback`, `FidoRegistrationCallback`, `FidoAuthenticationCallback`, `PingOneProtectInitializeCallback`, `PingOneProtectEvaluationCallback`.
+**FIDO authentication is not generic auto-advance.** Never emit `LaunchedEffect(callback) { callback.authenticate() }`: that skips a server-requested pending ceremony. For Journey, generate [assets/FidoConditionalAuthentication.kt.template](assets/FidoConditionalAuthentication.kt.template) when conditional UI is selected; for low-level FIDO, use only the [low-level reference section](references/fido-conditional-ui.md#low-level-fidoclient), not the Journey template. The template creates pending requests only for a supported OS plus requested/marked target and uses modal `authenticate { useFido2ApiClient = false }` normally or through `manualButtonEnabled`. If conditional UI is unusable while that button is disabled, one automatic modal attempt prevents a dead end; failure/cancellation leaves an explicit retry, never automatic advancement or retries. The callback submits successful outcomes internally; call ordinary `next()` once after success only, never on attachment, dismissal, cancellation, or supersession. Details: [references/fido-conditional-ui.md](references/fido-conditional-ui.md).
 
 ## 10 — OIDC Web Flow
 
 ```kotlin
+import com.pingidentity.oidc.AuthorizationDetail
 import com.pingidentity.oidc.OidcWebClient
 import com.pingidentity.oidc.module.Oidc
 
@@ -420,9 +419,17 @@ webClient.authorize()
     .onFailure { error -> /* handle OidcError */ }
 
 val user = webClient.user()  // null if no active session
+
+// Optional per-call RAR; type/actions are defined by your server, not by the SDK.
+webClient.authorize {
+    authorizationDetails(
+        AuthorizationDetail(type = BuildConfig.RAR_TYPE, actions = listOf(BuildConfig.RAR_ACTION))
+    )
+}
 ```
 
-`authorize()` is suspend. Launches Custom Tabs, waits for redirect, exchanges code for tokens.
+`authorize()` is suspend. It launches Custom Tabs, reads the redirect code from query or fragment, validates SDK-generated state, and exchanges the code using SDK-generated SecureRandom state/S256 PKCE; do not add weak custom generation or callback parsing. Missing/mismatched state and server OAuth errors surface as `AuthorizeException` (not `IllegalStateException`). RAR is separate from OAuth scopes. Per-call details override `additionalParameters["authorization_details"]`, which override configured module details. Granted details are available as `Token.authorizationDetails`.
+For module/JSON config, `additionalFields`, PAR, lenient decoding, and Journey limits, use [references/oidc-rar.md](references/oidc-rar.md). To keep original and RAR tokens independent, generate [assets/OidcRar.kt.template](assets/OidcRar.kt.template) with two clients and distinct storage files; never log tokens or authorization details.
 
 ## 11 — Collector/Callback Tiers
 
@@ -439,11 +446,11 @@ FIDO / Protect / device binding?  No → Basic
 
 ## 12 — Common Mistakes
 
-See [references/common-mistakes.md](references/common-mistakes.md) — covers import errors, wrong callback property names, suspend method names, recomposition loops, Gradle/AGP version issues, AAPT errors, and branding component pitfalls.
+See [references/common-mistakes.md](references/common-mistakes.md) for import/suspend/recomposition/build errors and upgrade pitfalls. Use the complete [2.3.0 release matrix](references/release-2.3.md): Push `expired` uses valid server `sentAt` before local `createdAt`; `ErrorNode.details()` returns decodable entries or an empty list; Recognize routes on shared `code`/`name`, not native Keyless `sdkCode`.
 
 ## 13 — MFA Modules
 
-**Push (FCM)** — artifact `com.pingidentity.sdks:push`:
+**Push (FCM)** — artifact `com.pingidentity.sdks:push`. `notification.expired` uses valid server `sentAt`, falling back to local `createdAt` only when send time is missing/invalid:
 ```kotlin
 val pushClient = PushClient { }
 pushClient.addCredentialFromUri(uri)           // QR scan
