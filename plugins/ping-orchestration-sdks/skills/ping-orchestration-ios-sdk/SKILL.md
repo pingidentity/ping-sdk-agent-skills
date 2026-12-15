@@ -404,7 +404,7 @@ ContentView()
 ```
 For these two browser types, `OpenURLMonitor` matches by **scheme only**, not host/path. HTTPS uses `applinks:<host>`; custom schemes instead use generated Info URL-type settings. Full native social apps also call `GoogleRequestHandler.handleOpenURL` and, if unhandled, `FacebookRequestHandler.handleOpenURL` before `OpenURLMonitor`.
 
-A suspended Journey uses the incoming emailed HTTPS resume URI's `suspendedId`; pass the URL through the app binding to `JourneyLoginViewModel.resume(_:)`, which calls `journey.resume(_:configure:)`. Do not call `next()`, log the URL, or invent a resume value. Configure `applinks:` only for the user-supplied actual resume host; the view also accepts the user-pasted original link when deep linking is unavailable.
+A suspended Journey uses the incoming emailed HTTPS resume URI's `suspendedId`; pass the URL through the app binding to `JourneyLoginViewModel.resume(_:)`, which calls `journey.resume(_:configure:)`. Resume works from any state, including a cold start before any `ContinueNode` exists, so `ContentView` offers an explicit resume action there. Do not call `next()`, log the URL, or invent a resume value. Configure `applinks:` only for the user-supplied actual resume host; the view also accepts the user-pasted original link when deep linking is unavailable.
 
 For `.nativeBrowserApp` only, also observe `scenePhase` and call `BrowserLauncher.currentBrowser.handleAppActivation()` when the app becomes active with a browser in progress. This treats a manual return without a callback as cancellation.
 

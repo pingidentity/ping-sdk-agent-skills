@@ -307,6 +307,8 @@ Use `assets/callbacks/SuspendedTextOutputCallbackView.swift.template`. This call
 
 Display its message and let the user explicitly resume after the out-of-band action. The app passes an actual incoming deep-link URL to `JourneyLoginViewModel.resume(_:)`; the view also lets the user paste the original emailed HTTPS link if deep linking is unavailable. `Journey.resume(_:configure:)` takes the resume URL as an **unlabelled** argument and requires its `suspendedId` query item. Never replace this with ordinary `next()` or invent a resume URL.
 
+Resume needs no existing `ContinueNode`. A link that cold-starts the app arrives while `node` is still `nil`, so `ContentView` passes the pending URL to `LoginView` in every state and `LoginView` shows an explicit **Resume sign-in** action when there is no `ContinueNode`. **Start over** discards the pending link.
+
 ---
 
 ## Standard Tier — Polling Wait
@@ -454,7 +456,7 @@ Use `assets/callbacks/FidoRegistrationCallbackView.swift.template` and `assets/c
 - Registration: `register(deviceName:window:)`.
 - Modal authentication: `authenticate(window:preferImmediatelyAvailableCredentials:)`.
 - Conditional UI: `authenticateWithAutoFill(window:)` when `isConditionalMediationRequested` is true, respecting `isManualButtonEnabled` and cancelling its callback on teardown. The dispatcher passes `isConditionalMediationActive` to the actual `NameCallback` or `ValidatedUsernameCallback` view, which supplies `.textContentType(.username)` and writes its own `.name`/`.username`; FIDO has no second username field. A mixed FIDO plus username/password node keeps generic Next for password fallback.
-- Every API returns `Result<[String: Any], Error>`. Advance automatically only for success; expose the error on failure without an automatic retry or advance. Continuing after a failure, which has already written its WebAuthn error outcome, is a separate user choice.
+- Every API returns `Result<[String: Any], Error>`. Advance automatically only for success; expose the error on failure without an automatic retry or advance. Offer Continue only after the SDK itself returned the failure, since that is when it writes the WebAuthn error outcome; continuing is then a separate user choice. A failure raised before the SDK runs, such as no active window, writes no outcome, so show only Try again. The templates track this per attempt.
 
 Read [FIDO and device approval](fido-advanced.md) for Conditional UI, user-ID encoding, byte-array validation, and device approval entry points. DaVinci has no autofill API.
 

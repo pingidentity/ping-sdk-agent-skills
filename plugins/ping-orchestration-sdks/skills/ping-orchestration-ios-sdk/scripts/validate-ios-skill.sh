@@ -659,6 +659,30 @@ suspended_template = skill / "assets/callbacks/SuspendedTextOutputCallbackView.s
 if not suspended_template.is_file():
     fail("suspended-template-missing", "The SuspendedTextOutputCallback template is required")
 
+# A resume link can cold-start the app before any ContinueNode exists, so resume must not depend on node state.
+journey_content_template = skill / "assets/ContentView.swift.journey.template"
+journey_login_template = skill / "assets/LoginView.swift.journey.template"
+if journey_content_template.is_file() and journey_login_template.is_file():
+    journey_content_text = journey_content_template.read_text()
+    journey_login_text = journey_login_template.read_text()
+    login_view_uses = len(re.findall(r"\bLoginView\(", journey_content_text))
+    resume_url_arguments = len(re.findall(r"resumeURL:\s*resumeURL", journey_content_text))
+    if login_view_uses == 0 or login_view_uses != resume_url_arguments:
+        fail("journey-resume-wiring", "Every LoginView in ContentView.swift.journey.template must receive resumeURL so a link arriving before a ContinueNode can resume")
+    if not re.search(r"else if let resumeURL\b", journey_login_text):
+        fail("journey-resume-wiring", "LoginView.swift.journey.template must offer an explicit resume action when no ContinueNode exists")
+
+# Continue submits the node with whatever outcome the SDK wrote, so offer it only after an SDK-returned failure.
+for fido_view in ("FidoAuthenticationCallbackView", "FidoRegistrationCallbackView"):
+    fido_template = skill / f"assets/callbacks/{fido_view}.swift.template"
+    if not fido_template.is_file():
+        continue
+    fido_view_text = fido_template.read_text()
+    continue_buttons = len(re.findall(r'Button\("Continue"', fido_view_text))
+    gated_buttons = len(re.findall(r'if failureRecorded\s*\{\s*Button\("Continue"', fido_view_text))
+    if continue_buttons == 0 or continue_buttons != gated_buttons:
+        fail("fido-continue-gating", f"{fido_view} must offer Continue only inside `if failureRecorded`, set only for failures the SDK returned")
+
 sdk_symbols = """
 Node ContinueNode SuccessNode FailureNode ErrorNode Session Workflow Callback Collector
 Journey DaVinci OidcWebClient OidcWebClientConfig OidcClient OidcClientConfig OidcOptions OidcError OidcModule

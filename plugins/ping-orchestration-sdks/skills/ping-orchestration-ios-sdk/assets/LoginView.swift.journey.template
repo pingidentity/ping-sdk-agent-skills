@@ -81,6 +81,20 @@ struct LoginView: View {
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
                             }
+                        } else if let resumeURL {
+                            // A resume link can arrive before any ContinueNode exists, such as a cold start.
+                            VStack(spacing: 12) {
+                                Text("Your sign-in link was opened. Resume to continue where you left off.")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.center)
+
+                                Button("Resume sign-in") { onResume(resumeURL) }
+                                    .buttonStyle(PingPrimaryButtonStyle())
+
+                                Button("Start over", action: onStart)
+                                    .buttonStyle(.plain)
+                            }
                         } else if errorMessage == nil {
                             VStack(spacing: 12) {
                                 Text("Sign in with your Ping Identity account.")

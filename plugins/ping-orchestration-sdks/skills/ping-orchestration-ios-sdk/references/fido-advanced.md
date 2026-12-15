@@ -26,7 +26,7 @@ func authenticatePasskey(window: ASPresentationAnchor) async {
 }
 ```
 
-Advance only on `.success`. In Conditional UI mode, a cancellation-shaped error — `FidoError.canceled` or native `ASAuthorizationError.canceled` — is silent and does not write a WebAuthn error into the hidden outcome callback. With a modal, button-triggered ceremony, the same cancellations still produce the `NotAllowedError` outcome. Display that failure without advancing so the already-written server error can be submitted only by deliberate user action.
+Advance only on `.success`. In Conditional UI mode, a cancellation-shaped error — `FidoError.canceled` or native `ASAuthorizationError.canceled` — is silent and does not write a WebAuthn error into the hidden outcome callback. With a modal, button-triggered ceremony, the same cancellations still produce the `NotAllowedError` outcome. Display that failure without advancing so the already-written server error can be submitted only by deliberate user action, and only when the SDK returned that failure. A failure raised before the ceremony starts, such as no active window, writes no outcome, so offer Try again alone.
 
 ## Authentication signatures
 
@@ -111,7 +111,7 @@ let node = await journey.resume(resumeURL) { options in
 }
 ```
 
-Display the suspended callback's message and resume only after the user has completed the out-of-band step — for example, after an email link opens the app or they explicitly tap Continue. Do not invent a timeout/polling loop around the suspended callback.
+Display the suspended callback's message and resume only after the user has completed the out-of-band step — for example, after an email link opens the app or they explicitly tap Continue. Do not invent a timeout/polling loop around the suspended callback. A link that cold-starts the app arrives before any `ContinueNode` exists, so surface it with an explicit resume action outside the node-specific view.
 
 ### `start(backchannelUri:configure:)`
 

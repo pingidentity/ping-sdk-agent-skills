@@ -25,8 +25,10 @@ struct ContentView: View {
                     continueNode: nil,
                     isLoading: journeyLoginViewModel.isLoading,
                     errorMessage: failureNode.cause.localizedDescription,
-                    onStart: { Task { await journeyLoginViewModel.start() } },
-                    onNext: {}
+                    onStart: start,
+                    onNext: {},
+                    resumeURL: resumeURL,
+                    onResume: resume
                 )
             case let errorNode as ErrorNode:
                 // Retry reveals the form retained by the view model; it does not resubmit automatically.
@@ -34,33 +36,46 @@ struct ContentView: View {
                     continueNode: nil,
                     isLoading: journeyLoginViewModel.isLoading,
                     errorMessage: errorNode.message.isEmpty ? "An error occurred." : errorNode.message,
-                    onStart: { Task { await journeyLoginViewModel.start() } },
+                    onStart: start,
                     onRetry: { Task { await journeyLoginViewModel.retry() } },
-                    onNext: {}
+                    onNext: {},
+                    resumeURL: resumeURL,
+                    onResume: resume
                 )
             case let continueNode as ContinueNode:
                 LoginView(
                     continueNode: continueNode,
                     isLoading: journeyLoginViewModel.isLoading,
                     errorMessage: nil,
-                    onStart: { Task { await journeyLoginViewModel.start() } },
+                    onStart: start,
                     onNext: { Task { await journeyLoginViewModel.next(continueNode: continueNode) } },
                     onRefresh: { journeyLoginViewModel.refresh() },
                     resumeURL: resumeURL,
-                    onResume: { url in
-                        resumeURL = nil
-                        Task { await journeyLoginViewModel.resume(url) }
-                    }
+                    onResume: resume
                 )
             default:
                 LoginView(
                     continueNode: nil,
                     isLoading: journeyLoginViewModel.isLoading,
                     errorMessage: nil,
-                    onStart: { Task { await journeyLoginViewModel.start() } },
-                    onNext: {}
+                    onStart: start,
+                    onNext: {},
+                    resumeURL: resumeURL,
+                    onResume: resume
                 )
             }
         }
+    }
+
+    /// Starting over discards any pending resume link so it cannot resurface later.
+    private func start() {
+        resumeURL = nil
+        Task { await journeyLoginViewModel.start() }
+    }
+
+    /// Resuming needs no existing `ContinueNode`, so a link that cold-starts the app resumes from here.
+    private func resume(_ url: URL) {
+        resumeURL = nil
+        Task { await journeyLoginViewModel.resume(url) }
     }
 }
