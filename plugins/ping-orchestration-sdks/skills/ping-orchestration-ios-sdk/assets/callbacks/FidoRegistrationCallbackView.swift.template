@@ -1,8 +1,7 @@
 /*
  * FidoRegistrationCallbackView.swift — Journey Standard tier
  *
- * Self-advancing: calls onNext after the platform passkey ceremony completes.
- * Signature is `register(deviceName:window:)`.
+ * Calls onNext after successful registration; never advances automatically on failure.
  */
 
 import SwiftUI
@@ -14,7 +13,11 @@ struct FidoRegistrationCallbackView: View {
     let callback: FidoRegistrationCallback
     let onNext: () -> Void
 
-    @State private var deviceName: String = ""
+    @State private var deviceName = ""
+    @State private var errorMessage: String?
+    // True only when the SDK returned the failure, which is when it writes the error outcome to the node.
+    @State private var failureRecorded = false
+    @State private var isRegistering = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -24,29 +27,50 @@ struct FidoRegistrationCallbackView: View {
 
             TextField("Device name (optional)", text: $deviceName)
                 .padding()
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.pingTextField, lineWidth: 1)
-                )
+                .background(RoundedRectangle(cornerRadius: 8).stroke(Color.pingTextField, lineWidth: 1))
 
-            Button {
-                Task { await register() }
-            } label: {
-                Text("Register passkey")
+            if let errorMessage {
+                ErrorMessageView(message: errorMessage)
+                Button("Try again") { startRegistration() }
+                    .buttonStyle(PingPrimaryButtonStyle())
+                // The SDK writes the registration error outcome only when it ran and failed; without one,
+                // Continue would submit the node with nothing for the server to evaluate.
+                if failureRecorded {
+                    Button("Continue") { onNext() }
+                        .buttonStyle(.plain)
+                }
+            } else {
+                Button("Register passkey") { startRegistration() }
+                    .buttonStyle(PingPrimaryButtonStyle())
+                    .disabled(isRegistering)
             }
-            .buttonStyle(PingPrimaryButtonStyle())
         }
         .padding()
     }
 
-    private func register() async {
-        guard let window = UIApplication.shared.connectedScenes
-            .compactMap({ ($0 as? UIWindowScene)?.windows.first })
-            .first
-        else { return }
+    private func startRegistration() {
+        Task { @MainActor in
+            guard let window = UIApplication.shared.connectedScenes
+                .compactMap({ ($0 as? UIWindowScene)?.windows.first })
+                .first else {
+                showError("Unable to find an active application window.", recordedBySDK: false)
+                return
+            }
+            isRegistering = true
+            defer { isRegistering = false }
+            let name = deviceName.isEmpty ? nil : deviceName
+            switch await callback.register(deviceName: name, window: window) {
+            case .success:
+                if !Task.isCancelled { onNext() }
+            case .failure(let error):
+                showError(error.localizedDescription, recordedBySDK: true)
+            }
+        }
+    }
 
-        let name = deviceName.isEmpty ? nil : deviceName
-        _ = await callback.register(deviceName: name, window: window)
-        onNext()
+    /// Keeps the message and the recorded-outcome flag together so they cannot drift apart.
+    private func showError(_ message: String, recordedBySDK: Bool) {
+        errorMessage = message
+        failureRecorded = recordedBySDK
     }
 }

@@ -1,0 +1,25 @@
+/*
+ * ReadOnlyTextCollectorView.swift — DaVinci Standard tier
+ */
+
+import SwiftUI
+import PingDavinci
+
+struct ReadOnlyTextCollectorView: View {
+    let collector: ReadOnlyTextCollector
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if collector.titleEnabled && !collector.title.isEmpty {
+                Text(collector.title)
+                    .font(.headline)
+            }
+            ScrollView {
+                Text(collector.content)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 240)
+        }
+    }
+}

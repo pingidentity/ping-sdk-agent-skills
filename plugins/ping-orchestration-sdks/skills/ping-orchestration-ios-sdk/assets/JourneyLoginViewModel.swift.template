@@ -14,6 +14,7 @@ import PingJourney
 @MainActor
 final class JourneyLoginViewModel {
     var node: Node?
+    private(set) var lastContinueNode: ContinueNode?
     var isLoading = false
 
     let journeyName: String
@@ -27,6 +28,7 @@ final class JourneyLoginViewModel {
     }
 
     func start() async {
+        lastContinueNode = nil
         isLoading = true
         defer { isLoading = false }
         node = await AppJourney.shared.journey.start(journeyName) { options in
@@ -36,9 +38,39 @@ final class JourneyLoginViewModel {
     }
 
     func next(continueNode: ContinueNode) async {
+        lastContinueNode = continueNode
         isLoading = true
         defer { isLoading = false }
         node = await continueNode.next()
+        if node is SuccessNode {
+            // A successful flow no longer needs the credential-bearing form for retry.
+            lastContinueNode = nil
+        }
+    }
+
+    func resume(_ resumeURL: URL) async {
+        lastContinueNode = nil
+        isLoading = true
+        defer { isLoading = false }
+        node = await AppJourney.shared.journey.resume(resumeURL) { options in
+            options.forceAuth = false
+            options.noSession = false
+        }
+    }
+
+    func isSuspendedResumeURL(_ url: URL) -> Bool {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { item in
+            item.name == "suspendedId" && !(item.value ?? "").isEmpty
+        } == true
+    }
+
+    /// Reveals the last form; submission remains an explicit user action.
+    func retry() async {
+        guard let lastContinueNode else {
+            await start()
+            return
+        }
+        node = lastContinueNode
     }
 
     /// Force a re-render after a callback writes a value (no SDK round-trip).
@@ -67,12 +99,14 @@ final class JourneyLoginViewModel {
 
     func signOut() async {
         _ = await AppJourney.shared.journey.signOff()
+        lastContinueNode = nil
         node = nil
         userInfo = [:]
         userInfoError = nil
     }
 
     func reset() {
+        lastContinueNode = nil
         node = nil
     }
 }

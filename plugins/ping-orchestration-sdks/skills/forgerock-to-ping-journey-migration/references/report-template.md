@@ -48,7 +48,7 @@ issues.">
 <If the developer had already updated a dependency file before running the
 skill, note it explicitly:>
 
-- **`Package.swift`** — already updated to `ping-ios-sdk 2.0.0` before the
+- **`Package.swift`** — already updated to `ping-ios-sdk 2.3.0` before the
   migration started; no changes made by this run.
 
 ## Code changes

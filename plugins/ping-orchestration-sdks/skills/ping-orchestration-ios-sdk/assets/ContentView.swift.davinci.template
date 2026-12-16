@@ -28,18 +28,27 @@ struct ContentView: View {
                     continueNode: nil,
                     isLoading: davinciLoginViewModel.isLoading,
                     errorMessage: message,
+                    shouldValidate: davinciLoginViewModel.shouldValidate,
                     onStart: { Task { await davinciLoginViewModel.start() } },
-                    onNext: {}
+                    onNext: { _ in }
                 )
             case let errorNode as ErrorNode:
+                let recoverableTimeout = errorNode.input["code"] as? String == "timedOut"
                 LoginView(
-                    continueNode: errorNode.continueNode,
+                    // A timed-out polling form must never render again and auto-submit.
+                    // Other timed-out forms appear only after the user taps Retry.
+                    continueNode: nil,
                     isLoading: davinciLoginViewModel.isLoading,
                     errorMessage: errorNode.message.isEmpty ? "An error occurred." : errorNode.message,
+                    shouldValidate: davinciLoginViewModel.shouldValidate,
                     onStart: { Task { await davinciLoginViewModel.start() } },
-                    onNext: {
-                        if let next = errorNode.continueNode {
-                            Task { await davinciLoginViewModel.next(continueNode: next) }
+                    onNext: { _ in },
+                    onRetry: {
+                        if recoverableTimeout, !davinciLoginViewModel.timeoutRetryShouldRestart(errorNode) {
+                            // Re-enter cleared fields before explicitly submitting the retained form.
+                            davinciLoginViewModel.retryRecoverableTimeout(errorNode)
+                        } else {
+                            Task { await davinciLoginViewModel.start() }
                         }
                     }
                 )
@@ -48,16 +57,20 @@ struct ContentView: View {
                     continueNode: continueNode,
                     isLoading: davinciLoginViewModel.isLoading,
                     errorMessage: nil,
+                    shouldValidate: davinciLoginViewModel.shouldValidate,
                     onStart: { Task { await davinciLoginViewModel.start() } },
-                    onNext: { Task { await davinciLoginViewModel.next(continueNode: continueNode) } }
+                    onNext: { validate in
+                        Task { await davinciLoginViewModel.next(continueNode: continueNode, validate: validate) }
+                    }
                 )
             default:
                 LoginView(
                     continueNode: nil,
                     isLoading: davinciLoginViewModel.isLoading,
                     errorMessage: nil,
+                    shouldValidate: davinciLoginViewModel.shouldValidate,
                     onStart: { Task { await davinciLoginViewModel.start() } },
-                    onNext: {}
+                    onNext: { _ in }
                 )
             }
         }

@@ -13,13 +13,13 @@ import PingDavinciPlugin
 
 struct CollectorNodeView: View {
     let node: ContinueNode
-    let onNext: () -> Void
+    let shouldValidate: Bool
+    let onNext: (Bool) -> Void
+    let onStart: () -> Void
     let onRefresh: () -> Void
 
     private var hasSelfAdvancingCollector: Bool {
         node.collectors.contains { collector in
-            collector is SubmitCollector ||
-            collector is FlowCollector ||
             // PLACEHOLDER_SELF_ADVANCING_TYPES
             false
         }
@@ -27,12 +27,13 @@ struct CollectorNodeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(node.collectors, id: \.id) { collector in
+            ForEach(Array(node.collectors.enumerated()), id: \.offset) { _, collector in
                 collectorView(for: collector)
+                    .id(ObjectIdentifier(collector as AnyObject))
             }
 
             if !hasSelfAdvancingCollector {
-                Button("Next", action: onNext)
+                Button("Next") { onNext(true) }
                     .buttonStyle(PingPrimaryButtonStyle())
                     .padding(.top, 16)
             }

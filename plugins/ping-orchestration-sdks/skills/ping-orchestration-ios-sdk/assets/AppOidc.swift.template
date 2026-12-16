@@ -18,7 +18,7 @@ class AppOidc {
 
     private init() {
         oidcWebClient = OidcWebClient.createOidcWebClient { webConfig in
-            webConfig.browserType = .authSession
+            webConfig.browserType = PLACEHOLDER_OIDC_BROWSER_TYPE
             webConfig.browserMode = .login
             webConfig.logger      = LogManager.standard
             webConfig.module(PingOidc.OidcModule.config) { oidcValue in
@@ -28,6 +28,7 @@ class AppOidc {
                 oidcValue.discoveryEndpoint = "PLACEHOLDER_DISCOVERY_ENDPOINT"
                 oidcValue.storage           = KeychainStorage<Token>(account: "PLACEHOLDER_KEYCHAIN_ACCOUNT")
                 oidcValue.logger            = LogManager.standard
+                // PLACEHOLDER_ACR_VALUES_LINE
             }
         }
     }

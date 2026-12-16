@@ -49,7 +49,10 @@ causes compile errors. Do NOT guess — use only what is listed here.
   - There is NO `.setProvider(_:)` method on the callback; assign `.value` directly
 
 ### DeviceProfileCallback (from PingDeviceProfile)
-- `.collect() async -> Result<[String: any Sendable], Error>` — call and await; result can be discarded
+- `.collect(configBlock:) async -> Result<[String: any Sendable], Error>` — inspect the result; advance only on success
+- Link the `PingDeviceProfile` product explicitly; it is not transitively included by `PingJourney`
+- Collection failure writes no client-error payload, so `next()` cannot carry it as a successful outcome
+- `PlatformCollector(includeModelName: true)` opts in to commercial device-name resolution; the default is false
 - There is NO `.getData()` method
 
 ### DeviceBindingCallback (from PingBinding)
@@ -274,73 +277,23 @@ struct NumberAttributeCallbackView: View {
 **Key API**: `.options` (not `.choices`). `.selectedIndex` is `Int?`.
 Self-advancing — suppress the generic Next button when present.
 
-```swift
-struct ConfirmationCallbackView: View {
-    let callback: ConfirmationCallback
-    let onNext: () -> Void
+Use [assets/callbacks/ConfirmationCallbackView.swift.template](../assets/callbacks/ConfirmationCallbackView.swift.template): each option button writes `callback.selectedIndex` and calls `onSelected`, which the dispatcher wires to the same `onNext` action as the generic Next button.
 
-    var body: some View {
-        VStack(spacing: 12) {
-            if !callback.prompt.isEmpty {
-                Text(callback.prompt)
-                    .font(.subheadline).foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            ForEach(callback.options.indices, id: \.self) { index in
-                Button(callback.options[index]) {
-                    callback.selectedIndex = index
-                    onNext()
-                }
-                .buttonStyle(PingPrimaryButtonStyle())
-            }
-        }
-    }
-}
-```
+### SuspendedTextOutputCallbackView
 
-### SuspendedCallbackView
+Use [assets/callbacks/SuspendedTextOutputCallbackView.swift.template](../assets/callbacks/SuspendedTextOutputCallbackView.swift.template). This callback is a `TextOutputCallback` subclass, so its dispatcher case must come **before** `TextOutputCallback`; otherwise the generic case captures it first. The manifest expresses this as `SuspendedTextOutputCallback.dispatchBefore: ["TextOutputCallback"]`; generators topologically order cases by those edges instead of using listing order, and validation rejects superclass-first output. `AbstractCallback.id` creates a fresh UUID on each read, so keep `ForEach` positioning based on `enumerated()` offsets and attach `ObjectIdentifier` view identity to reset per-object state.
 
-Self-advancing — suppress the generic Next button when present.
+Display its message and let the user explicitly resume after the out-of-band action. The app passes an actual incoming deep-link URL to `JourneyLoginViewModel.resume(_:)`; the view also lets the user paste the original emailed HTTPS link if deep linking is unavailable. `Journey.resume(_:configure:)` takes the resume URL as an **unlabelled** argument and requires its `suspendedId` query item. Never replace this with ordinary `next()` or invent a resume URL.
 
-```swift
-struct SuspendedCallbackView: View {
-    let callback: SuspendedTextOutputCallback
-    let onNext: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text(callback.message)
-                .font(.subheadline).foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Continue", action: onNext)
-                .buttonStyle(PingPrimaryButtonStyle())
-        }
-    }
-}
-```
+Resume needs no existing `ContinueNode`. A link that cold-starts the app arrives while `node` is still `nil`, so `ContentView` passes the pending URL to `LoginView` in every state and `LoginView` shows an explicit **Resume sign-in** action when there is no `ContinueNode`. **Start over** discards the pending link.
 
 ---
 
 ## Standard Tier — Polling Wait
 
-```swift
-struct PollingWaitCallbackView: View {
-    let callback: PollingWaitCallback
-    let onNext: () -> Void
+**Key API**: `.waitTime` is in milliseconds; `.message` is the text to show. Self-advancing — suppress the generic Next button when present.
 
-    var body: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text(callback.message.isEmpty ? "Please wait…" : callback.message)
-                .font(.subheadline).foregroundColor(.secondary)
-        }
-        .task {
-            try? await Task.sleep(nanoseconds: UInt64(callback.waitTime) * 1_000_000)
-            onNext()
-        }
-    }
-}
-```
+Use [assets/callbacks/PollingWaitCallbackView.swift.template](../assets/callbacks/PollingWaitCallbackView.swift.template): it shows progress for `waitTime`, cancels its timer when the view disappears, and calls `onTimeout` once the wait elapses. The dispatcher wires `onTimeout` to the same `onNext` action as the generic Next button.
 
 ---
 
@@ -461,115 +414,22 @@ struct SelectIdpCallbackView: View {
 
 ## Standard Tier — FIDO
 
-```swift
-struct FidoRegistrationCallbackView: View {
-    let callback: FidoRegistrationCallback
-    let onNext: () -> Void
+Use [assets/callbacks/FidoRegistrationCallbackView.swift.template](../assets/callbacks/FidoRegistrationCallbackView.swift.template) and [assets/callbacks/FidoAuthenticationCallbackView.swift.template](../assets/callbacks/FidoAuthenticationCallbackView.swift.template).
 
-    @State private var deviceName = UIDevice.current.name
-    @State private var errorMessage: String?
-    @State private var isRegistering = false
+- Registration: `register(deviceName:window:)`.
+- Modal authentication: `authenticate(window:preferImmediatelyAvailableCredentials:)`.
+- Conditional UI: `authenticateWithAutoFill(window:)` when `isConditionalMediationRequested` is true, respecting `isManualButtonEnabled` and cancelling its callback on teardown. The dispatcher passes `isConditionalMediationActive` to the actual `NameCallback` or `ValidatedUsernameCallback` view, which supplies `.textContentType(.username)` and writes its own `.name`/`.username`; FIDO has no second username field. A mixed FIDO plus username/password node keeps generic Next for password fallback.
+- Every API returns `Result<[String: Any], Error>`. Advance automatically only for success; expose the error on failure without an automatic retry or advance. Offer Continue only after the SDK itself returned the failure, since that is when it writes the WebAuthn error outcome; continuing is then a separate user choice. A failure raised before the SDK runs, such as no active window, writes no outcome, so show only Try again. The templates track this per attempt.
 
-    var body: some View {
-        VStack(spacing: 20) {
-            FidoIconView(systemName: "faceid", tint: .pingRed)
-            Text("Register Passkey").font(.title2).fontWeight(.semibold)
-            Text("Create a passkey for fast, secure biometric login.")
-                .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
-            PingTextField(placeholder: "Device Name", text: $deviceName)
-            if let errorMessage { ErrorMessageView(message: errorMessage) }
-            Button(action: register) {
-                if isRegistering { ProgressView().tint(.white) }
-                else { Text("Register with Passkey") }
-            }
-            .buttonStyle(PingPrimaryButtonStyle())
-            .disabled(isRegistering)
-        }
-    }
-
-    private func register() {
-        Task {
-            isRegistering = true
-            defer { isRegistering = false }
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let window = windowScene.windows.first else {
-                errorMessage = "Unable to find active window."
-                return
-            }
-            let result = await callback.register(deviceName: deviceName.isEmpty ? nil : deviceName, window: window)
-            switch result {
-            case .success: onNext()
-            case .failure(let error): errorMessage = error.localizedDescription; onNext()
-            }
-        }
-    }
-}
-
-struct FidoAuthenticationCallbackView: View {
-    let callback: FidoAuthenticationCallback
-    let onNext: () -> Void
-
-    @State private var errorMessage: String?
-    @State private var isAuthenticating = false
-
-    var body: some View {
-        VStack(spacing: 20) {
-            FidoIconView(systemName: "touchid", tint: .pingRed)
-            Text("Biometric Authentication").font(.title2).fontWeight(.semibold)
-            Text("Use your passkey to sign in securely.")
-                .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
-            if let errorMessage { ErrorMessageView(message: errorMessage) }
-            Button(action: authenticate) {
-                if isAuthenticating { ProgressView().tint(.white) }
-                else { Text("Authenticate with Passkey") }
-            }
-            .buttonStyle(PingPrimaryButtonStyle())
-            .disabled(isAuthenticating)
-        }
-    }
-
-    private func authenticate() {
-        Task {
-            isAuthenticating = true
-            defer { isAuthenticating = false }
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let window = windowScene.windows.first else {
-                errorMessage = "Unable to find active window."
-                return
-            }
-            let result = await callback.authenticate(window: window)
-            switch result {
-            case .success: onNext()
-            case .failure(let error): errorMessage = error.localizedDescription; onNext()
-            }
-        }
-    }
-}
-```
+Read [FIDO and device approval](fido-advanced.md) for Conditional UI, user-ID encoding, byte-array validation, and device approval entry points. DaVinci has no autofill API.
 
 ---
 
 ## Standard Tier — Device Profile
 
-**Key API**: `.collect() async` (NOT `.getData()`). Takes an optional config closure.
+Link `PingDeviceProfile` and use [assets/callbacks/DeviceProfileCallbackView.swift.template](../assets/callbacks/DeviceProfileCallbackView.swift.template). Wait for `collect(configBlock:)` and switch over its result. Advance on success, but show the error and offer Retry on failure without calling `next()`: failed collection does not write a client-error payload.
 
-```swift
-struct DeviceProfileCallbackView: View {
-    let callback: DeviceProfileCallback
-    let onNext: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            ProgressView().progressViewStyle(.circular).scaleEffect(1.4)
-            Text("Gathering device profile…").font(.subheadline).foregroundColor(.secondary)
-        }
-        .task {
-            _ = await callback.collect()
-            onNext()
-        }
-    }
-}
-```
+For `PlatformCollector(includeModelName: true)` and device-profile privacy considerations, see [FIDO and device approval](fido-advanced.md).
 
 ---
 
@@ -674,6 +534,24 @@ struct PingOneProtectEvalCallbackView: View {
     }
 }
 ```
+
+---
+
+## Flow recovery, page fields, and approval URLs
+
+The view model keeps the last `ContinueNode` before awaiting `next()`. After an `ErrorNode`, Retry reveals that retained form so the user can re-enter cleared values and submit explicitly; it never resubmits on appearance. If there is no retained form, Retry starts a fresh Journey. Journey's `ErrorNode` does not expose the DaVinci-style `continueNode` convenience property.
+
+A server HTTP 5xx response with a parseable error body arrives as `ErrorNode`; an empty/unparseable body becomes `FailureNode`. Render the server message in either case rather than treating all errors identically.
+
+Page-node header and description come from `pageHeader` and `pageDescription`. `submitButtonText` and `pageFooter` stay empty unless `stage` is a **JSON string** carrying a localized dictionary, not a plain title, a missing translation, or an empty dictionary. To diagnose missing button/footer values, inspect the raw `input["stage"]` as well as the derived strings:
+
+```swift
+let stageJSON = node.input["stage"] as? String ?? ""
+let buttonTitle = node.submitButtonText.isEmpty ? "Next" : node.submitButtonText
+let footer = node.pageFooter
+```
+
+The three device and backchannel entry points are `start(_:configure:)`, `resume(_:configure:)`, and `start(backchannelUri:configure:)`. Their URL requirements and `FailureNode` status-400 behavior differ; see [FIDO and device approval](fido-advanced.md).
 
 ---
 

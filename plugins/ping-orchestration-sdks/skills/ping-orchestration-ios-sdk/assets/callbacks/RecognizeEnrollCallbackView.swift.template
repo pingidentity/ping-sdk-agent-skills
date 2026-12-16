@@ -1,0 +1,60 @@
+/*
+ * RecognizeEnrollCallbackView.swift — Journey add-on (PingRecognize)
+ *
+ * Self-advancing: runs the biometric enrollment ceremony as soon as the view appears,
+ * then calls onNext whether it succeeded or failed. `enroll()` fills the journey inputs
+ * itself — recognize ID, signed JWT, client state and device key on success; client error
+ * and error code on failure — so the next request always carries the outcome. Do not call
+ * `input()` yourself, and always advance after a failure so the server can branch on it.
+ *
+ * Requires the `PingRecognize` product (SwiftPM can only fetch it when the private Keyless
+ * registry credential is set up on the machine) and `NSCameraUsageDescription` in Info.plist.
+ * To receive the captured frame, call `callback.enroll { config in config.retrieveSelfie = true }`
+ * and read `RecognizeSuccess.selfie` from the success case.
+ */
+
+import SwiftUI
+import PingRecognize
+
+struct RecognizeEnrollCallbackView: View {
+    let callback: PingOneRecognizeEnrollCallback
+    let onNext: () -> Void
+
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .scaleEffect(1.5)
+                .tint(.pingRed)
+            Text("Setting up face recognition…")
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+        .onAppear { startEnrollment() }
+        .onDisappear { task?.cancel() }
+    }
+
+    private func startEnrollment() {
+        guard task == nil else { return }
+        task = Task { @MainActor in
+            let result = await callback.enroll()
+            if case .failure(let error) = result {
+                logFailure(error)
+            }
+            if !Task.isCancelled { onNext() }
+        }
+    }
+
+    private func logFailure(_ error: Error) {
+        #if DEBUG
+        if let recognizeError = error as? RecognizeError {
+            print("Recognize enrollment failed [\(recognizeError.code) \(recognizeError.name ?? "UNKNOWN")]: \(recognizeError.message)")
+        } else {
+            print("Recognize enrollment failed: \(error.localizedDescription)")
+        }
+        #endif
+    }
+}

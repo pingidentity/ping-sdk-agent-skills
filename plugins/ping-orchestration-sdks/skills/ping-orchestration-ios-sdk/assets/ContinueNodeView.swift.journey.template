@@ -2,7 +2,7 @@
  * ContinueNodeView.swift
  *
  * Renders all callbacks in a Journey ContinueNode.
- * Suppress the "Next" button for self-advancing callbacks.
+ * Suppress the "Next" button for self-advancing callbacks except credential fallback.
  */
 
 import SwiftUI
@@ -15,23 +15,43 @@ struct ContinueNodeView: View {
     let node: ContinueNode
     let onNext: () -> Void
     let onRefresh: () -> Void
+    var resumeURL: URL?
+    var onResume: (URL) -> Void = { _ in }
 
     private var hasSelfAdvancingCallback: Bool {
         node.callbacks.contains { callback in
-            callback is ConfirmationCallback ||
-            callback is SuspendedTextOutputCallback ||
             // PLACEHOLDER_SELF_ADVANCING_TYPES
             false
         }
+    }
+
+    private var hasCredentialFallback: Bool {
+        let hasFido = node.callbacks.contains { callback in
+            // PLACEHOLDER_FIDO_FALLBACK_CHECK
+            false
+        }
+        guard hasFido else { return false }
+        return node.callbacks.contains { callback in
+            callback is NameCallback ||
+            callback is ValidatedUsernameCallback ||
+            callback is PasswordCallback ||
+            callback is ValidatedPasswordCallback
+        }
+    }
+
+    private var isConditionalMediationActive: Bool {
+        // PLACEHOLDER_CONDITIONAL_MEDIATION_CHECK
+        false
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(node.callbacks.enumerated()), id: \.offset) { _, callback in
                 callbackView(for: callback)
+                    .id(ObjectIdentifier(callback as AnyObject))
             }
 
-            if !hasSelfAdvancingCallback {
+            if !hasSelfAdvancingCallback || hasCredentialFallback {
                 Button(node.submitButtonText.isEmpty ? "Next" : node.submitButtonText, action: onNext)
                     .buttonStyle(PingPrimaryButtonStyle())
                     .padding(.top, 16)
@@ -44,8 +64,6 @@ struct ContinueNodeView: View {
     private func callbackView(for callback: any Callback) -> some View {
         switch callback {
         // PLACEHOLDER_CALLBACK_CASES
-        case _ as HiddenValueCallback:
-            EmptyView()
         default:
             Text("Unsupported callback type: \(String(describing: type(of: callback)))")
                 .font(.caption)

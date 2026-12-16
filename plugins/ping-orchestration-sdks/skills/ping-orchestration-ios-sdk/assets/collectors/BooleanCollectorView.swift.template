@@ -1,0 +1,55 @@
+/*
+ * BooleanCollectorView.swift — DaVinci Standard tier
+ */
+
+import SwiftUI
+import PingDavinci
+
+struct BooleanCollectorView: View {
+    let collector: BooleanCollector
+    let shouldValidate: Bool
+    let onRefresh: () -> Void
+
+    @State private var value = false
+    @State private var showValidation = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if collector.appearance == .switch {
+                Toggle(isOn: $value) { label }
+                    .toggleStyle(.switch)
+            } else {
+                Button {
+                    value.toggle()
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: value ? "checkmark.square.fill" : "square")
+                            .foregroundColor(.pingRed)
+                        label
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            if shouldValidate || showValidation, let error = collector.validate().first {
+                ErrorMessageView(message: error.errorMessage)
+            }
+        }
+        .onAppear { value = collector.value }
+        .onChange(of: value) { _, newValue in
+            collector.value = newValue
+            showValidation = !collector.validate().isEmpty
+            onRefresh()
+        }
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if let richContent = collector.richContent {
+            Text(RichTextBuilder.build(from: richContent))
+        } else {
+            Text(collector.required ? "\(collector.label)*" : collector.label)
+                .foregroundColor(.primary)
+        }
+    }
+}

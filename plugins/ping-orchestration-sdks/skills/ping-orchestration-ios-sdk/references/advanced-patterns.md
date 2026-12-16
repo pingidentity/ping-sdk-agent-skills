@@ -38,6 +38,10 @@ class ConfigurationManager {
 }
 ```
 
+## Task-specific products
+
+For migration, PingOne MFA, OATH, Push, and external identity providers see [Migration, MFA, and providers](mfa-and-migration.md). For device management, identifiers, tamper detection, and profile-privacy requirements see [Device management](device-management.md). These do not create additional wizard flow types.
+
 ## Token Storage Patterns
 
 The SDK persists tokens to Keychain by default. Only configure `oidcConfig.storage` explicitly when you need isolated storage per-instance or hardware encryption.

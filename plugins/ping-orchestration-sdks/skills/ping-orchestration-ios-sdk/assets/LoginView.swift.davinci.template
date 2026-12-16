@@ -12,22 +12,28 @@ struct LoginView: View {
     let continueNode: ContinueNode?
     let isLoading: Bool
     let errorMessage: String?
+    let shouldValidate: Bool
     let onStart: () -> Void
-    let onNext: () -> Void
+    let onRetry: () -> Void
+    let onNext: (Bool) -> Void
     let onRefresh: () -> Void
 
     init(
         continueNode: ContinueNode?,
         isLoading: Bool,
         errorMessage: String?,
+        shouldValidate: Bool,
         onStart: @escaping () -> Void,
-        onNext: @escaping () -> Void,
+        onNext: @escaping (Bool) -> Void,
+        onRetry: (() -> Void)? = nil,
         onRefresh: @escaping () -> Void = {}
     ) {
         self.continueNode = continueNode
         self.isLoading = isLoading
         self.errorMessage = errorMessage
+        self.shouldValidate = shouldValidate
         self.onStart = onStart
+        self.onRetry = onRetry ?? onStart
         self.onNext = onNext
         self.onRefresh = onRefresh
     }
@@ -40,7 +46,7 @@ struct LoginView: View {
 
                     VStack(spacing: 24) {
                         if let errorMessage {
-                            ErrorView(message: errorMessage, onRetry: onStart)
+                            ErrorView(message: errorMessage, onRetry: onRetry)
                         }
 
                         if let continueNode {
@@ -59,7 +65,9 @@ struct LoginView: View {
 
                             CollectorNodeView(
                                 node: continueNode,
+                                shouldValidate: shouldValidate,
                                 onNext: onNext,
+                                onStart: onStart,
                                 onRefresh: onRefresh
                             )
                         } else if errorMessage == nil {

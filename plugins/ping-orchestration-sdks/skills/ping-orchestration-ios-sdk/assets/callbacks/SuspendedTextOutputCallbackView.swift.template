@@ -1,0 +1,63 @@
+/*
+ * SuspendedTextOutputCallbackView.swift — Journey Standard tier
+ * Resumes only with a real URL received from a deep link or supplied by the user.
+ */
+
+import SwiftUI
+import PingJourney
+
+struct SuspendedTextOutputCallbackView: View {
+    let callback: SuspendedTextOutputCallback
+    let resumeURL: URL?
+    let onResume: (URL) -> Void
+
+    @State private var pastedResumeURL = ""
+    @State private var inputError: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "envelope.fill")
+                .font(.largeTitle)
+                .foregroundColor(.pingRed)
+            Text(callback.message)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+
+            if let resumeURL {
+                Button("Resume Journey") { onResume(resumeURL) }
+                    .buttonStyle(PingPrimaryButtonStyle())
+            } else {
+                Text("Open the resume link from your email. If it did not open this app, paste that same link below.")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                TextField("Resume link", text: $pastedResumeURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                if let inputError {
+                    ErrorMessageView(message: inputError)
+                }
+                Button("Resume with pasted link") {
+                    resume(with: pastedResumeURL)
+                }
+                .buttonStyle(PingPrimaryButtonStyle())
+                .disabled(pastedResumeURL.isEmpty)
+            }
+        }
+    }
+
+    private func resume(with value: String) {
+        guard let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "https",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.queryItems?.contains(where: { item in
+                  item.name == "suspendedId" && !(item.value ?? "").isEmpty
+              }) == true else {
+            inputError = "Enter the HTTPS resume link containing suspendedId from your email."
+            return
+        }
+        inputError = nil
+        onResume(url)
+    }
+}

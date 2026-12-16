@@ -9,10 +9,16 @@ struct LabelCollectorView: View {
     let field: LabelCollector
 
     var body: some View {
-        Text(field.content)
-            .font(.subheadline)
-            .foregroundColor(.secondary)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal)
+        Group {
+            if let richContent = field.richContent {
+                Text(RichTextBuilder.build(from: richContent))
+            } else {
+                Text(field.content)
+            }
+        }
+        .font(.subheadline)
+        .foregroundColor(.secondary)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal)
     }
 }
