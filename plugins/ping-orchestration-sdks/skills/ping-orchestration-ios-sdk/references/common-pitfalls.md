@@ -19,8 +19,9 @@
 | `BrowserError.httpsCallbackUnsupportedOS` | Auth-session HTTPS callbacks require iOS 17.4+ / macOS 14.4+; use a custom scheme or Safari/native Universal Link on older systems |
 | `BrowserError.invalidHTTPSRedirectConfiguration` | HTTPS redirect has no usable host |
 | HTTPS callback reaches a different redirect | Safari/native `OpenURLMonitor` matches **scheme only**, not host/path; retain OAuth state validation |
-| `error: expected to find '=' in macro condition` at xcconfig | Used `INFOPLIST_KEY_CFBundleURLTypes[0]...` syntax — use underscore-numeric form instead |
-| `error: Multiple commands produce Info.plist` | Hand-authored `Info.plist` conflicts with `GENERATE_INFOPLIST_FILE = YES` — delete it |
+| `error: expected to find '=' in macro condition` at xcconfig | Used `INFOPLIST_KEY_CFBundleURLTypes[0]...` bracket syntax — register URL schemes in the supplemental `<AppName>-Info.plist` instead |
+| Build succeeds but a URL scheme, `GIDClientID`, or `FacebookAppID` is missing from the built `Info.plist` | Set through `INFOPLIST_KEY_*`, which only honors Xcode's documented keys — put arrays and provider keys in the supplemental plist and run the Step G Info.plist check |
+| `error: Multiple commands produce Info.plist` | A file named `Info.plist` inside a synchronized folder (`<AppName>/`, or `Config/` in the XcodeBuildMCP scaffold) is copied as a resource and collides with the generated one — delete it; supplemental keys belong in `<AppName>-Info.plist` at the project root |
 | `authorize()` returns `.failure(.authorizeError)` immediately | Check redirect registration and browser setup, then inspect the cause for `OAuthAuthorizationError` or `BrowserError` |
 | `nativeBrowserApp` remains in progress after a manual return without a callback | Call `BrowserLauncher.currentBrowser.handleAppActivation()` on scene-active |
 | `cannot find 'OpenURLMonitor' / 'BrowserLauncher' in scope` | Missing `import PingBrowser` (only where conditional browser handling is retained) |
@@ -28,7 +29,7 @@
 | `OidcError.configurationError` | Set a usable `discoveryEndpoint` or explicit `openId`; JSON without discovery needs non-blank `openId.tokenEndpoint` |
 | Malformed JSON `authorizationDetails` | Use an array of objects with string `type`; numeric values map to `AuthorizationDetailValue.double`, not `.int` |
 | `cannot find type 'UITextContentType'` in Theme.swift | Missing `import UIKit` |
-| `Unable to find a device matching ... iPhone 16` | Hardcoded simulator name — detect dynamically via `xcrun simctl list devices` (see `assets/project-scaffolding.md` Step G) |
+| `Unable to find a device matching ... iPhone 16` | Hardcoded simulator name — detect dynamically via `xcrun simctl list devices` (see [assets/project-scaffolding.md](../assets/project-scaffolding.md) Step G) |
 | `Missing package product '<AppName>Feature'` | Cleanup script missed occurrences — run `grep -n <AppName>Feature project.pbxproj` and delete all matches |
 | `undefined method 'objects'` in Ruby script | Use `project.objects.each`, not `project.root_object.objects` |
 | DaVinci: `actionKey` and `eventType` missing from POST body | Set Submit/Flow `value` to any non-empty value before `next()`; `actionKey` is the collector `id` |

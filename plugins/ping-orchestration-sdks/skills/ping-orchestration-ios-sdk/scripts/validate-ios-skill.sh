@@ -4,7 +4,7 @@ set -uo pipefail
 
 usage() {
     printf 'Usage: %s [--skill <dir>] [--compile] [--generated <dir> --flow <journey|davinci> --tier <basic|standard|full>] [--exact-type <type>] [--select <addon-type>] [--recognize-gated]\n' "$0" >&2
-    printf 'Requires PING_SDK_SRC to point at a ping-ios-sdk 2.3.0 checkout.\n' >&2
+    printf 'Requires PING_SDK_SRC to point at a ping-ios-sdk checkout of the sdkVersion in assets/sdk-capabilities.json.\n' >&2
 }
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -99,6 +99,7 @@ python3 -I - <<'PY'
 from pathlib import Path, PurePosixPath
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -110,6 +111,26 @@ failures = []
 def fail(check_id, message):
     failures.append((check_id, message))
     print(f"[{check_id}] {message}", file=sys.stderr)
+
+# The capability manifest is the single source for the SDK version; every version check derives from it.
+sdk_version = None
+try:
+    manifest_version = json.loads((skill / "assets/sdk-capabilities.json").read_text()).get("sdkVersion")
+    if isinstance(manifest_version, str) and re.fullmatch(r"\d+\.\d+\.\d+", manifest_version):
+        sdk_version = manifest_version
+except (OSError, json.JSONDecodeError, AttributeError):
+    pass
+if sdk_version is None:
+    fail("capability-manifest", "assets/sdk-capabilities.json must declare sdkVersion as MAJOR.MINOR.PATCH")
+    sdk_version = "0.0.0"
+
+# The checkout must be the release the skill targets: its newest changelog heading names that version.
+changelog_path = sdk / "CHANGELOG.md"
+changelog_heading = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)[^\]]*\]", changelog_path.read_text()) if changelog_path.is_file() else None
+if changelog_heading is None:
+    fail("sdk-source", f"PING_SDK_SRC has no versioned CHANGELOG.md heading; point it at a {sdk_version} checkout")
+elif changelog_heading.group(1) != sdk_version:
+    fail("sdk-source", f"PING_SDK_SRC is at {changelog_heading.group(1)} but sdk-capabilities.json declares {sdk_version}")
 
 skill_path = skill / "SKILL.md"
 readme_path = skill / "README.md"
@@ -166,11 +187,23 @@ line_count = len(skill_text.splitlines())
 if line_count > 480:
     fail("skill-line-limit", f"SKILL.md has {line_count} lines; maximum is 480")
 
-if '.package(url: "https://github.com/ForgeRock/ping-ios-sdk", from: "2.3.0")' not in skill_text:
-    fail("package-distribution", "SDK package must use the ForgeRock URL with from: \"2.3.0\"")
+if f'.package(url: "https://github.com/ForgeRock/ping-ios-sdk", from: "{sdk_version}")' not in skill_text:
+    fail("package-distribution", f"SDK package must use the ForgeRock URL with from: \"{sdk_version}\"")
 scaffolding = skill / "assets/project-scaffolding.md"
-if not scaffolding.is_file() or "upToNextMajorVersion >= 2.3.0" not in scaffolding.read_text():
-    fail("package-distribution", "scaffolding must use upToNextMajorVersion >= 2.3.0")
+if not scaffolding.is_file() or f"upToNextMajorVersion >= {sdk_version}" not in scaffolding.read_text():
+    fail("package-distribution", f"scaffolding must use upToNextMajorVersion >= {sdk_version}")
+scaffolding_text = scaffolding.read_text() if scaffolding.is_file() else ""
+for needle in (
+    "module InfoPlist", "INFOPLIST_FILE", "'CFBundleURLName' => 'google'", "'CFBundleURLName' => 'facebook'",
+    "plutil -extract CFBundleURLTypes",
+):
+    if needle not in scaffolding_text:
+        fail("info-plist-contract", f"project-scaffolding.md must keep the supplemental Info plist contract: missing {needle}")
+unsupported_info_keys = re.compile(r"INFOPLIST_KEY_(?:CFBundleURLTypes|GID|Facebook|LSApplicationQueriesSchemes)")
+for path, text in documentation.items():
+    for block in re.findall(r"```[^\n]*\n(.*?)```", text, re.S):
+        if unsupported_info_keys.search(block):
+            fail("info-plist-keys", f"{path.relative_to(skill)} sets an INFOPLIST_KEY_* build setting that never reaches the built Info.plist; use the supplemental plist")
 for path, text in documentation.items():
     for number, line in enumerate(text.splitlines(), 1):
         if re.search(r"(?m)^\s*pod\s+", line) or re.search(r"\bPodfile\b", line):
@@ -222,14 +255,17 @@ else:
     except (OSError, json.JSONDecodeError) as error:
         fail("capability-manifest", f"Capability manifest cannot be parsed: {error}")
 
+if capability_path.is_file() and unsupported_info_keys.search(capability_path.read_text()):
+    fail("info-plist-keys", "sdk-capabilities.json names an INFOPLIST_KEY_* build setting that never reaches the built Info.plist; require Info.plist:<Key> instead")
+
 capabilities_by_flow = {}
 new_davinci_collectors = {
     "BooleanCollector", "PollingCollector", "QRCodeCollector", "ReadOnlyTextCollector",
     "ImageCollector", "MetadataCollector", "MobilePairingCollector",
 }
 if capability_data is not None:
-    if not isinstance(capability_data, dict) or capability_data.get("sdkVersion") != "2.3.0":
-        fail("capability-manifest", "Capability manifest sdkVersion must be 2.3.0")
+    if not isinstance(capability_data, dict):
+        fail("capability-manifest", "Capability manifest must be a JSON object")
     flows = capability_data.get("flows") if isinstance(capability_data, dict) else None
     if not isinstance(flows, dict) or set(flows) != {"journey", "davinci"}:
         fail("capability-manifest", "Capability manifest flows must contain exactly journey and davinci")
@@ -460,7 +496,42 @@ if generated_dir and capabilities_by_flow:
         setting_texts.append(strip_generated_comments(path.read_text(), hash_comments=True, xml_comments=True))
     live_requirement_text = "\n".join([*live_sources.values(), *setting_texts])
 
+    # Requirements named Info.plist:<Key> are read from the plist the target actually names through INFOPLIST_FILE.
+    project_text = "\n".join(path.read_text() for path in requirement_paths if path.suffix == ".pbxproj")
+    supplemental_info = {}
+    for relative in sorted(set(re.findall(r'INFOPLIST_FILE\s*=\s*"?([^";\n]+?)"?\s*;', project_text))):
+        plist_path = generated / relative
+        if not plist_path.is_file():
+            fail("info-plist-contract", f"Generated {flow}/{tier} INFOPLIST_FILE {relative} does not exist")
+            continue
+        try:
+            loaded = plistlib.loads(plist_path.read_bytes())
+        except Exception as error:
+            fail("info-plist-contract", f"Generated {flow}/{tier} supplemental plist {relative} cannot be parsed: {error}")
+            continue
+        if isinstance(loaded, dict):
+            supplemental_info.update(loaded)
+
+    def info_plist_requirement_present(specification):
+        key, _, role = specification.partition(":")
+        value = supplemental_info.get(key)
+        if key != "CFBundleURLTypes":
+            return isinstance(value, str) and value.strip() != ""
+        for item in value if isinstance(value, list) else []:
+            if not isinstance(item, dict) or item.get("CFBundleURLName") != role:
+                continue
+            schemes = item.get("CFBundleURLSchemes")
+            if not (isinstance(schemes, list) and len(schemes) == 1 and isinstance(schemes[0], str) and schemes[0].strip()):
+                continue
+            if role == "facebook":
+                app_id = supplemental_info.get("FacebookAppID")
+                return isinstance(app_id, str) and app_id != "" and schemes[0] == f"fb{app_id}"
+            return True
+        return False
+
     def requirement_present(requirement):
+        if requirement.startswith("Info.plist:"):
+            return info_plist_requirement_present(requirement[len("Info.plist:"):])
         if requirement.startswith("INFOPLIST_KEY_"):
             return re.search(rf"(?m)^\s*\"?{re.escape(requirement)}\"?\s*=", live_requirement_text) is not None
         if requirement == "OpenURLMonitor.shared.handleOpenURL":
@@ -557,7 +628,7 @@ if not oidc_reference.is_file() or not re.search(r"OidcError[\s\S]{0,900}configu
 
 reference_contract = {
     "references/oidc-web-reference.md": [
-        "SDK 2.3.0", "typealias OidcWebClient = Workflow", "httpClient",
+        f"SDK {sdk_version}", "typealias OidcWebClient = Workflow", "httpClient",
         ".configurationError(message:)", ".ephemeralAuthSession", ".nativeBrowserApp",
         "httpsCallbackUnsupportedOS", "invalidHTTPSRedirectConfiguration",
     ],

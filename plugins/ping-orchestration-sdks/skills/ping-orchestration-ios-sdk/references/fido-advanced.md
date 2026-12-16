@@ -28,6 +28,8 @@ func authenticatePasskey(window: ASPresentationAnchor) async {
 
 Advance only on `.success`. In Conditional UI mode, a cancellation-shaped error — `FidoError.canceled` or native `ASAuthorizationError.canceled` — is silent and does not write a WebAuthn error into the hidden outcome callback. With a modal, button-triggered ceremony, the same cancellations still produce the `NotAllowedError` outcome. Display that failure without advancing so the already-written server error can be submitted only by deliberate user action, and only when the SDK returned that failure. A failure raised before the ceremony starts, such as no active window, writes no outcome, so offer Try again alone.
 
+Try again must start a ceremony the node exposes. When `isConditionalMediationRequested` is true and `isManualButtonEnabled` is false, restart `authenticateWithAutoFill(window:)` instead of a modal `authenticate(window:preferImmediatelyAvailableCredentials:)`; in every other case a retry is modal. A ceremony that a retry supersedes completes with `FidoError.canceled` (on the modal path the SDK reports it like any other failure), so ignore results from a cancelled `Task` rather than restoring a stale error and Continue while the new ceremony runs.
+
 ## Authentication signatures
 
 Journey authentication and registration return `Result<[String: Any], Error>`:

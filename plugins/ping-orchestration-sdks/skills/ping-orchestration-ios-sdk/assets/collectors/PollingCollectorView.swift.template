@@ -45,6 +45,8 @@ struct PollingCollectorView: View {
             }
         }
         .multilineTextAlignment(.center)
+        // SDK 2.3.0: the poll() producer is not cancelled when this task ends, so leaving the view
+        // stops consumption but not the polling requests.
         .task(id: ObjectIdentifier(collector)) {
             for await status in collector.poll() {
                 currentStatus = status

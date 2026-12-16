@@ -23,7 +23,7 @@ FIDO / Protect / device binding / T&C / KBA in your journey?
 
 ## Manifest-driven selection
 
-**Expand tiers by rank from `assets/sdk-capabilities.json`**: `basic` < `standard` < `full`. Select every capability in `flows.journey` or `flows.davinci` whose `minimumTier` is at or below the chosen rank. Do not copy a separate list of type or file names.
+**Expand tiers by rank from [assets/sdk-capabilities.json](../assets/sdk-capabilities.json)**: `basic` < `standard` < `full`. Select every capability in `flows.journey` or `flows.davinci` whose `minimumTier` is at or below the chosen rank. Do not copy a separate list of type or file names.
 
 For each selected capability:
 - Copy `template` when non-null and copy every `supportTemplates` entry. A null template needs no view file; `HiddenValueCallback` still gets its generated `EmptyView()` dispatcher case.

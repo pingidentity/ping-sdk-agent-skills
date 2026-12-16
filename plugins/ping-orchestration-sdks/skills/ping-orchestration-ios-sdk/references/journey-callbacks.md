@@ -277,33 +277,11 @@ struct NumberAttributeCallbackView: View {
 **Key API**: `.options` (not `.choices`). `.selectedIndex` is `Int?`.
 Self-advancing — suppress the generic Next button when present.
 
-```swift
-struct ConfirmationCallbackView: View {
-    let callback: ConfirmationCallback
-    let onNext: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            if !callback.prompt.isEmpty {
-                Text(callback.prompt)
-                    .font(.subheadline).foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            ForEach(callback.options.indices, id: \.self) { index in
-                Button(callback.options[index]) {
-                    callback.selectedIndex = index
-                    onNext()
-                }
-                .buttonStyle(PingPrimaryButtonStyle())
-            }
-        }
-    }
-}
-```
+Use [assets/callbacks/ConfirmationCallbackView.swift.template](../assets/callbacks/ConfirmationCallbackView.swift.template): each option button writes `callback.selectedIndex` and calls `onSelected`, which the dispatcher wires to the same `onNext` action as the generic Next button.
 
 ### SuspendedTextOutputCallbackView
 
-Use `assets/callbacks/SuspendedTextOutputCallbackView.swift.template`. This callback is a `TextOutputCallback` subclass, so its dispatcher case must come **before** `TextOutputCallback`; otherwise the generic case captures it first. The manifest expresses this as `SuspendedTextOutputCallback.dispatchBefore: ["TextOutputCallback"]`; generators topologically order cases by those edges instead of using listing order, and validation rejects superclass-first output. `AbstractCallback.id` creates a fresh UUID on each read, so keep `ForEach` positioning based on `enumerated()` offsets and attach `ObjectIdentifier` view identity to reset per-object state.
+Use [assets/callbacks/SuspendedTextOutputCallbackView.swift.template](../assets/callbacks/SuspendedTextOutputCallbackView.swift.template). This callback is a `TextOutputCallback` subclass, so its dispatcher case must come **before** `TextOutputCallback`; otherwise the generic case captures it first. The manifest expresses this as `SuspendedTextOutputCallback.dispatchBefore: ["TextOutputCallback"]`; generators topologically order cases by those edges instead of using listing order, and validation rejects superclass-first output. `AbstractCallback.id` creates a fresh UUID on each read, so keep `ForEach` positioning based on `enumerated()` offsets and attach `ObjectIdentifier` view identity to reset per-object state.
 
 Display its message and let the user explicitly resume after the out-of-band action. The app passes an actual incoming deep-link URL to `JourneyLoginViewModel.resume(_:)`; the view also lets the user paste the original emailed HTTPS link if deep linking is unavailable. `Journey.resume(_:configure:)` takes the resume URL as an **unlabelled** argument and requires its `suspendedId` query item. Never replace this with ordinary `next()` or invent a resume URL.
 
@@ -313,24 +291,9 @@ Resume needs no existing `ContinueNode`. A link that cold-starts the app arrives
 
 ## Standard Tier — Polling Wait
 
-```swift
-struct PollingWaitCallbackView: View {
-    let callback: PollingWaitCallback
-    let onNext: () -> Void
+**Key API**: `.waitTime` is in milliseconds; `.message` is the text to show. Self-advancing — suppress the generic Next button when present.
 
-    var body: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text(callback.message.isEmpty ? "Please wait…" : callback.message)
-                .font(.subheadline).foregroundColor(.secondary)
-        }
-        .task {
-            try? await Task.sleep(nanoseconds: UInt64(callback.waitTime) * 1_000_000)
-            onNext()
-        }
-    }
-}
-```
+Use [assets/callbacks/PollingWaitCallbackView.swift.template](../assets/callbacks/PollingWaitCallbackView.swift.template): it shows progress for `waitTime`, cancels its timer when the view disappears, and calls `onTimeout` once the wait elapses. The dispatcher wires `onTimeout` to the same `onNext` action as the generic Next button.
 
 ---
 
@@ -451,7 +414,7 @@ struct SelectIdpCallbackView: View {
 
 ## Standard Tier — FIDO
 
-Use `assets/callbacks/FidoRegistrationCallbackView.swift.template` and `assets/callbacks/FidoAuthenticationCallbackView.swift.template`.
+Use [assets/callbacks/FidoRegistrationCallbackView.swift.template](../assets/callbacks/FidoRegistrationCallbackView.swift.template) and [assets/callbacks/FidoAuthenticationCallbackView.swift.template](../assets/callbacks/FidoAuthenticationCallbackView.swift.template).
 
 - Registration: `register(deviceName:window:)`.
 - Modal authentication: `authenticate(window:preferImmediatelyAvailableCredentials:)`.
@@ -464,7 +427,7 @@ Read [FIDO and device approval](fido-advanced.md) for Conditional UI, user-ID en
 
 ## Standard Tier — Device Profile
 
-Link `PingDeviceProfile` and use `assets/callbacks/DeviceProfileCallbackView.swift.template`. Wait for `collect(configBlock:)` and switch over its result. Advance on success, but show the error and offer Retry on failure without calling `next()`: failed collection does not write a client-error payload.
+Link `PingDeviceProfile` and use [assets/callbacks/DeviceProfileCallbackView.swift.template](../assets/callbacks/DeviceProfileCallbackView.swift.template). Wait for `collect(configBlock:)` and switch over its result. Advance on success, but show the error and offer Retry on failure without calling `next()`: failed collection does not write a client-error payload.
 
 For `PlatformCollector(includeModelName: true)` and device-profile privacy considerations, see [FIDO and device approval](fido-advanced.md).
 

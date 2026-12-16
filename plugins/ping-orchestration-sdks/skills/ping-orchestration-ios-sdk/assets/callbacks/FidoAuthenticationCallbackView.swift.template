@@ -3,6 +3,8 @@
  *
  * Supports Conditional UI and modal authentication. Advances on success; after an SDK failure,
  * the user decides whether to retry or continue with the error outcome the SDK recorded.
+ * Retry starts the kind of ceremony the node exposes: a Conditional UI node with its manual
+ * button disabled is retried passively and never gets a modal ceremony.
  */
 
 import SwiftUI
@@ -18,7 +20,12 @@ struct FidoAuthenticationCallbackView: View {
     @State private var errorMessage: String?
     // True only when the SDK returned the failure, which is when it writes the error outcome to the node.
     @State private var failureRecorded = false
-    @State private var modalTask: Task<Void, Never>?
+    @State private var ceremonyTask: Task<Void, Never>?
+
+    // The server asked for Conditional UI only: no manual "Sign in with passkey" button.
+    private var isPassiveOnly: Bool {
+        callback.isConditionalMediationRequested && !callback.isManualButtonEnabled
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -26,14 +33,14 @@ struct FidoAuthenticationCallbackView: View {
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            if !callback.isConditionalMediationRequested || callback.isManualButtonEnabled {
+            if !isPassiveOnly {
                 Button("Sign in with passkey") { startModalAuthentication() }
                     .buttonStyle(PingPrimaryButtonStyle())
             }
 
             if let errorMessage {
                 ErrorMessageView(message: errorMessage)
-                Button("Try again") { startModalAuthentication() }
+                Button("Try again") { retry() }
                 // Without a recorded outcome, Continue would submit the node with nothing for the server to evaluate.
                 if failureRecorded {
                     Button("Continue") { onNext() }
@@ -43,15 +50,53 @@ struct FidoAuthenticationCallbackView: View {
         }
         .task(id: ObjectIdentifier(callback)) {
             guard callback.isConditionalMediationRequested else { return }
-            await startAutoFillAuthentication()
+            await runAutoFillAuthentication()
         }
         .onDisappear {
-            modalTask?.cancel()
+            ceremonyTask?.cancel()
             callback.cancel()
         }
     }
 
-    private func startAutoFillAuthentication() async {
+    private func retry() {
+        if isPassiveOnly {
+            startPassiveAuthentication()
+        } else {
+            startModalAuthentication()
+        }
+    }
+
+    private func startPassiveAuthentication() {
+        supersedeCeremony()
+        ceremonyTask = Task { @MainActor in
+            await runAutoFillAuthentication()
+        }
+    }
+
+    private func startModalAuthentication() {
+        // A modal ceremony supersedes the passive Conditional UI listener.
+        supersedeCeremony()
+        ceremonyTask = Task { @MainActor in
+            guard let window = activeWindow() else {
+                showError("Unable to find an active application window.", recordedBySDK: false)
+                return
+            }
+            switch await callback.authenticate(
+                window: window,
+                preferImmediatelyAvailableCredentials: false
+            ) {
+            case .success:
+                if !Task.isCancelled { onNext() }
+            case .failure(let error):
+                // A superseded or torn-down attempt completes with FidoError.canceled; the ceremony that
+                // replaced it owns the visible state.
+                if Task.isCancelled { return }
+                showError(error.localizedDescription, recordedBySDK: true)
+            }
+        }
+    }
+
+    private func runAutoFillAuthentication() async {
         guard let window = activeWindow() else {
             showError("Unable to find an active application window.", recordedBySDK: false)
             return
@@ -69,27 +114,12 @@ struct FidoAuthenticationCallbackView: View {
         }
     }
 
-    private func startModalAuthentication() {
-        // A modal ceremony supersedes the passive Conditional UI listener.
-        modalTask?.cancel()
+    /// Cancels any ceremony in flight and clears the previous failure before a new one starts.
+    private func supersedeCeremony() {
+        ceremonyTask?.cancel()
         callback.cancel()
         errorMessage = nil
         failureRecorded = false
-        modalTask = Task { @MainActor in
-            guard let window = activeWindow() else {
-                showError("Unable to find an active application window.", recordedBySDK: false)
-                return
-            }
-            switch await callback.authenticate(
-                window: window,
-                preferImmediatelyAvailableCredentials: false
-            ) {
-            case .success:
-                if !Task.isCancelled { onNext() }
-            case .failure(let error):
-                showError(error.localizedDescription, recordedBySDK: true)
-            }
-        }
     }
 
     /// Keeps the message and the recorded-outcome flag together so they cannot drift apart.

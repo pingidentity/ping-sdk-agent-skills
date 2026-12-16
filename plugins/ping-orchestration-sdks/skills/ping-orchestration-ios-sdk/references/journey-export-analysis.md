@@ -50,7 +50,7 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 | `SelectIdpNode` | `SelectIdpCallback` |
 | `SocialProviderHandlerNode` | `IdpCallback` (Full tier); inspect the configured providers for native Apple, Google, or Facebook runtime setup in `mfa-and-migration.md` |
 | `PollingWaitNode` | `PollingWaitCallback` |
-| `PingOneRecognizeEnrollmentNode` | `PingOneRecognizeEnrollCallback` — **Recognize add-on**, not a tier (see `references/recognize.md`) |
+| `PingOneRecognizeEnrollmentNode` | `PingOneRecognizeEnrollCallback` — **Recognize add-on**, not a tier (see [references/recognize.md](recognize.md)) |
 | `PingOneRecognizeAuthenticationNode` | `PingOneRecognizeAuthenticateCallback` — **Recognize add-on**, not a tier |
 | `PingOneRecognizeDeviceStorageNode` | No UI — server-side device storage |
 
@@ -70,7 +70,7 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 - Any of `WebAuthnRegistrationNode`, `WebAuthnAuthenticationNode`, `DeviceBindingNode`, `DeviceSigningVerifierNode`, `PingOneProtectInitializeNode`, `PingOneProtectEvaluationNode`, or emitted `SuspendedTextOutputCallback` → **Standard** minimum.
 - `SocialProviderHandlerNode` or `IdpCallback` → **Full fat**.
 - Otherwise → **Basic**.
-- `PingOneRecognizeEnrollmentNode` or `PingOneRecognizeAuthenticationNode` does **not** change the tier. It selects the Recognize add-on: set `recognize = true`, skip the first Recognize question, and run the Registry credential question from `references/recognize.md` (section 1).
+- `PingOneRecognizeEnrollmentNode` or `PingOneRecognizeAuthenticationNode` does **not** change the tier. It selects the Recognize add-on: set `recognize = true`, skip the first Recognize question, and run the Registry credential question from [references/recognize.md](recognize.md) (section 1).
 
 **A7 — Extract configuration.**
 - `journeyName` — entry tree key in `trees`.
@@ -78,7 +78,7 @@ Inner trees appear as separate top-level entries in `trees` and are linked via `
 - `origins` — FIDO registered bundle IDs and web origins; warn if the target bundle ID is missing.
 - `userVerificationRequirement` — if `REQUIRED`, note biometric/PIN is enforced.
 
-**A8 — Report, then generate.** Output a plain-text summary (tree names, node→callback mapping, identified flows, tier, FIDO origins warnings) before writing any Swift. The identified callbacks form an exact set that replaces tier closure. Resolve every non-Recognize callback through `flows.journey` in `assets/sdk-capabilities.json` by `type`; generate exactly those entries' templates, support templates, imports, products, requirements, self-advancing checks, and `ContinueNodeView` cases. Export Recognize names trigger the gate but do not override it: `recognize = false` emits none. After successful gating, wire-level `PingOneRecognizeCallback` emits both concrete entries; a concrete Authenticate-only or Enroll-only set emits only that entry. Unknown callback types and all unselected artifacts remain excluded.
+**A8 — Report, then generate.** Output a plain-text summary (tree names, node→callback mapping, identified flows, tier, FIDO origins warnings) before writing any Swift. The identified callbacks form an exact set that replaces tier closure. Resolve every non-Recognize callback through `flows.journey` in [assets/sdk-capabilities.json](../assets/sdk-capabilities.json) by `type`; generate exactly those entries' templates, support templates, imports, products, requirements, self-advancing checks, and `ContinueNodeView` cases. Export Recognize names trigger the gate but do not override it: `recognize = false` emits none. After successful gating, wire-level `PingOneRecognizeCallback` emits both concrete entries; a concrete Authenticate-only or Enroll-only set emits only that entry. Unknown callback types and all unselected artifacts remain excluded.
 
 ## Special Cases
 

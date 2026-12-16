@@ -223,7 +223,7 @@ Use this step **only** when `ls <output-path>` shows `<AppName>.xcworkspace` and
 
 3. Assets live in the app target (`<output-path>/<AppName>/Assets.xcassets/`), **not** in a package. In Step F, resolve `SKILL_ASSETS` and copy the logo to that app-target asset catalog as documented there. Reference it with `Image("Logo")`, not `Image("Logo", bundle: .module)`.
 
-Workspace adaptation ends here. Continue with **Step C**, then follow the normal **C → D → E → F → G** sequence: add dependencies, run Step D's OIDC/native-provider/Recognize xcconfig and entitlement configuration, resolve packages in Step E (using `.xcworkspace` when present), write Swift sources and logo in Step F, and build in Step G. Do not resolve or build during this adaptation. If Step E resolution fails with `safe.bareRepository is 'explicit'`, see the SPM pitfall in `references/common-pitfalls.md`.
+Workspace adaptation ends here. Continue with **Step C**, then follow the normal **C → D → E → F → G** sequence: add dependencies, run Step D's OIDC/native-provider/Recognize xcconfig and entitlement configuration, resolve packages in Step E (using `.xcworkspace` when present), write Swift sources and logo in Step F, and build in Step G. Do not resolve or build during this adaptation. If Step E resolution fails with `safe.bareRepository is 'explicit'`, see the SPM pitfall in [references/common-pitfalls.md](../references/common-pitfalls.md).
 
 ---
 
@@ -263,11 +263,11 @@ Start with the base products for the flow:
 | OIDC Web | `PingOidc`, `PingBrowser`, `PingStorage`, `PingLogger` |
 | DaVinci | `PingDavinci`, `PingDavinciPlugin`, `PingOidc`, `PingOrchestrate`, `PingLogger`, `PingStorage` |
 
-For Journey or DaVinci, load `assets/sdk-capabilities.json` and **expand tiers by rank from the manifest**: `basic` < `standard` < `full`. Union the `products` arrays of every selected capability into the base products. An exact Journey Node Manifest or export-analysis callback set selects only matching `type` entries instead of the tier closure. Never add products solely for higher-tier or unselected types.
+For Journey or DaVinci, load [assets/sdk-capabilities.json](sdk-capabilities.json) and **expand tiers by rank from the manifest**: `basic` < `standard` < `full`. Union the `products` arrays of every selected capability into the base products. An exact Journey Node Manifest or export-analysis callback set selects only matching `type` entries instead of the tier closure. Never add products solely for higher-tier or unselected types.
 
 Also insert each selected entry's `imports` into its flow dispatcher, copy its `template` and `supportTemplates`, generate cases by `type`, derive self-advancing checks from `selfAdvancing`, and satisfy every `requires` item. For example, `DeviceProfileCallback` always adds the explicit `PingDeviceProfile` dependency; `IdpCollector` adds browser handling and its External IdP/browser products.
 
-**Recognize add-on** (Journey flows only): manifest/export names trigger the Step W2b gate but never override it. Include Recognize only when gate completion produced `recognize = true`; `recognize = false` means no views, cases, imports, `PingRecognize` product, or camera setting. General opt-in or gated wire-level `PingOneRecognizeCallback` selects both concrete manifest `addon` entries; an exact concrete-only set keeps only the named entry. `PingRecognize` exists only where the Registry credential is set up — see `references/recognize.md`. If package resolution fails after adding it, use that file's Troubleshooting table; do not ask the user for the credential.
+**Recognize add-on** (Journey flows only): manifest/export names trigger the Step W2b gate but never override it. Include Recognize only when gate completion produced `recognize = true`; `recognize = false` means no views, cases, imports, `PingRecognize` product, or camera setting. General opt-in or gated wire-level `PingOneRecognizeCallback` selects both concrete manifest `addon` entries; an exact concrete-only set keeps only the named entry. `PingRecognize` exists only where the Registry credential is set up — see [references/recognize.md](../references/recognize.md). If package resolution fails after adding it, use that file's Troubleshooting table; do not ask the user for the credential.
 
 **SPM build_file wiring note:** Use `build_file.product_ref = dep` (not `build_file.file_ref = dep`) when wiring SPM product dependencies to a build phase.
 
@@ -286,21 +286,49 @@ When `recognize = true`, also append the camera permission the Recognize ceremon
 INFOPLIST_KEY_NSCameraUsageDescription = This app uses the camera to verify your face.
 ```
 
-**Do NOT add `INFOPLIST_KEY_CFBundleURLTypes[0].CFBundleURLSchemes[0]` to xcconfig** — the `[0]` array-subscript syntax produces `error: expected to find '=' in macro condition` at build time. Also, never write a hand-authored `Info.plist` — `PBXFileSystemSynchronizedRootGroup` auto-includes it and you'll get `error: Multiple commands produce Info.plist`.
+**Keys that `INFOPLIST_KEY_*` cannot express.** Only Xcode's documented keys, such as `NSFaceIDUsageDescription` and `NSCameraUsageDescription`, reach the built `Info.plist` through `INFOPLIST_KEY_*` build settings. Arrays (`CFBundleURLTypes`, `LSApplicationQueriesSchemes`) and provider keys (`GIDClientID`, `FacebookAppID`) are silently dropped, including in numbered forms such as `INFOPLIST_KEY_CFBundleURLTypes_0_CFBundleURLSchemes_0`, and the bracketed `[0]` xcconfig form fails the build with `error: expected to find '=' in macro condition`. Put those keys in a supplemental plist, `<output-path>/<AppName>-Info.plist`, that the target names through `INFOPLIST_FILE`; with `GENERATE_INFOPLIST_FILE = YES`, Xcode merges its generated keys into that file. Keep it at the project root, outside every synchronized folder: `PBXFileSystemSynchronizedRootGroup` copies each file in `<AppName>/` (and in `Config/` for the XcodeBuildMCP scaffold) into the app bundle as a resource, and a file named `Info.plist` there fails with `error: Multiple commands produce Info.plist`.
+
+When the flow needs any such key (an OIDC custom scheme or native social login), write `<output-path>/info_plist.rb` once; the configuration scripts below load it:
+
+```ruby
+require 'xcodeproj'
+
+# Merges keys into the supplemental Info plist and points the target's INFOPLIST_FILE at it.
+# Arrays are unioned with existing entries; other values replace them.
+module InfoPlist
+  module_function
+
+  def merge(project_path, target_name, values)
+    relative = "#{target_name}-Info.plist"
+    path = File.join(File.dirname(File.expand_path(project_path)), relative)
+    plist = File.exist?(path) ? Xcodeproj::Plist.read_from_path(path) : {}
+    values.each do |key, value|
+      current = plist[key]
+      plist[key] = value.is_a?(Array) && current.is_a?(Array) ? current | value : value
+    end
+    Xcodeproj::Plist.write_to_path(plist, path)
+
+    project = Xcodeproj::Project.open(project_path)
+    target = project.targets.find { |item| item.name == target_name } or abort("Target #{target_name} not found")
+    target.build_configurations.each { |config| config.build_settings['INFOPLIST_FILE'] = relative }
+    project.save
+  end
+end
+```
 
 **For OIDC Web flows** — branch on both `redirectUri` and `browserType`:
 
-- A custom scheme needs `INFOPLIST_KEY_CFBundleURLTypes_0_CFBundleURLSchemes_0` on every build configuration. `.sfViewController` and `.nativeBrowserApp` also retain the `OpenURLMonitor` template block; both auth-session types receive the callback directly and do not.
+- A custom scheme is registered as a `CFBundleURLTypes` entry in the supplemental plist (the script below). `.sfViewController` and `.nativeBrowserApp` also retain the `OpenURLMonitor` template block; both auth-session types receive the callback directly and do not.
 - An HTTPS URI must have a host. `.authSession` and `.ephemeralAuthSession` need `webcredentials:<host>` and iOS 17.4+ / macOS 14.4+ for `ASWebAuthenticationSession.Callback.https`. They do not use `OpenURLMonitor`.
 - HTTPS with `.sfViewController` or `.nativeBrowserApp` needs `applinks:<host>` and the `OpenURLMonitor` template block. The monitor filters by **scheme only**, not host/path. Native browser mode additionally retains scene-phase activation handling.
 - Do not register `https` as a custom URL scheme. The HTTPS host must serve the association file required by the selected associated-domain service.
 
-Use the existing `<output-path>/Config/<AppName>.entitlements` and generated Info build settings. Do not create an `Info.plist`. Write `<output-path>/configure_oidc_redirect.rb` and run it:
+Use the existing `<output-path>/Config/<AppName>.entitlements` for associated domains and the supplemental plist for a custom scheme. Do not create a file named `Info.plist`. Write `<output-path>/configure_oidc_redirect.rb` and run it:
 
 ```ruby
-require 'xcodeproj'
 require 'uri'
 require 'rexml/document'
+require_relative 'info_plist'
 
 PROJECT       = "<output-path>/<AppName>.xcodeproj"
 TARGET        = "<AppName>"
@@ -315,13 +343,8 @@ abort("HTTPS redirectUri must have a host") if uri.scheme == "https" && uri.host
 browser_types = %w[authSession ephemeralAuthSession sfViewController nativeBrowserApp]
 abort("Unknown browserType") unless browser_types.include?(BROWSER_TYPE)
 
-project = Xcodeproj::Project.open(PROJECT)
-target = project.targets.find { |item| item.name == TARGET } or abort("Target #{TARGET} not found")
 if uri.scheme != "https"
-  target.build_configurations.each do |config|
-    config.build_settings['INFOPLIST_KEY_CFBundleURLTypes_0_CFBundleURLSchemes_0'] = uri.scheme
-  end
-  project.save
+  InfoPlist.merge(PROJECT, TARGET, 'CFBundleURLTypes' => [{ 'CFBundleURLSchemes' => [uri.scheme] }])
 else
   service = %w[authSession ephemeralAuthSession].include?(BROWSER_TYPE) ? "webcredentials" : "applinks"
   domain = "#{service}:#{uri.host}"
@@ -352,27 +375,24 @@ When substituting the OIDC app-entry template, retain URL forwarding only for Sa
 **For Full Journey or DaVinci native social login**, collect the provider console values in `SKILL.md` before project generation. Substitute the named placeholders; they are configuration inputs, not working defaults. Write and run `<output-path>/configure_native_social.rb`:
 
 ```ruby
-require 'xcodeproj'
 require 'rexml/document'
+require_relative 'info_plist'
 
-project = Xcodeproj::Project.open("<output-path>/<AppName>.xcodeproj")
-target = project.targets.find { |item| item.name == "<AppName>" } or abort("App target not found")
 facebook_app_id = 'PLACEHOLDER_FACEBOOK_APP_ID'
-settings = {
-  'INFOPLIST_KEY_GIDClientID' => 'PLACEHOLDER_GOOGLE_CLIENT_ID',
-  'INFOPLIST_KEY_GIDServerClientID' => 'PLACEHOLDER_GOOGLE_SERVER_CLIENT_ID',
-  'INFOPLIST_KEY_CFBundleURLTypes_1_CFBundleURLSchemes_0' => 'PLACEHOLDER_GOOGLE_REVERSED_CLIENT_ID',
-  'INFOPLIST_KEY_FacebookAppID' => facebook_app_id,
-  'INFOPLIST_KEY_FacebookClientToken' => 'PLACEHOLDER_FACEBOOK_CLIENT_TOKEN',
-  'INFOPLIST_KEY_FacebookDisplayName' => 'PLACEHOLDER_APP_NAME',
-  'INFOPLIST_KEY_CFBundleURLTypes_2_CFBundleURLSchemes_0' => "fb#{facebook_app_id}",
-  'INFOPLIST_KEY_LSApplicationQueriesSchemes_0' => 'fbapi',
-  'INFOPLIST_KEY_LSApplicationQueriesSchemes_1' => 'fb-messenger-share-api'
-}
-target.build_configurations.each do |configuration|
-  settings.each { |key, value| configuration.build_settings[key] = value }
-end
-project.save
+InfoPlist.merge(
+  "<output-path>/<AppName>.xcodeproj",
+  "<AppName>",
+  'GIDClientID' => 'PLACEHOLDER_GOOGLE_CLIENT_ID',
+  'GIDServerClientID' => 'PLACEHOLDER_GOOGLE_SERVER_CLIENT_ID',
+  'CFBundleURLTypes' => [
+    { 'CFBundleURLName' => 'google', 'CFBundleURLSchemes' => ['PLACEHOLDER_GOOGLE_REVERSED_CLIENT_ID'] },
+    { 'CFBundleURLName' => 'facebook', 'CFBundleURLSchemes' => ["fb#{facebook_app_id}"] }
+  ],
+  'FacebookAppID' => facebook_app_id,
+  'FacebookClientToken' => 'PLACEHOLDER_FACEBOOK_CLIENT_TOKEN',
+  'FacebookDisplayName' => 'PLACEHOLDER_APP_NAME',
+  'LSApplicationQueriesSchemes' => %w[fbapi fb-messenger-share-api]
+)
 
 path = "<output-path>/Config/<AppName>.entitlements"
 document = REXML::Document.new(File.read(path))
@@ -488,3 +508,21 @@ fi
 ```
 
 Report any compiler errors and fix them before declaring success.
+
+**Verify the built `Info.plist`** when the app registers a custom URL scheme or uses native social login. A key that never reached the product still builds cleanly and only fails at runtime, when the redirect is not delivered to the app. After a successful build, check the built product itself (use `-workspace` in place of `-project` when a workspace exists). Substitute the OIDC custom scheme, or for native social the exact Google reversed client ID and `fb` plus the Facebook app ID, and drop the checks the flow does not need:
+
+```bash
+APP_PATH=$(xcodebuild -project "<output-path>/<AppName>.xcodeproj" -scheme "<AppName>" \
+  -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest" -showBuildSettings 2>/dev/null \
+  | awk -F' = ' '$1 ~ /^ *CODESIGNING_FOLDER_PATH$/ {print $2; exit}')
+INFO_PLIST="$APP_PATH/Info.plist"
+SCHEMES=$(plutil -extract CFBundleURLTypes json -o - "$INFO_PLIST")
+for scheme in "<custom-redirect-scheme>" "<google-reversed-client-id>" "fb<facebook-app-id>"; do
+  case "$SCHEMES" in *"\"$scheme\""*) ;; *) echo "URL scheme $scheme is missing from the built Info.plist" ;; esac
+done
+for key in GIDClientID GIDServerClientID FacebookAppID FacebookClientToken; do
+  plutil -extract "$key" raw -o - "$INFO_PLIST" >/dev/null 2>&1 || echo "$key is missing from the built Info.plist"
+done
+```
+
+Any line this prints means the supplemental plist did not reach the build: confirm `INFOPLIST_FILE` names `<AppName>-Info.plist` on every build configuration, then rebuild.

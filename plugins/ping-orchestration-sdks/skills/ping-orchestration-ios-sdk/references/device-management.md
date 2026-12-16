@@ -113,7 +113,7 @@ Link `PingDeviceProfile` explicitly and inspect `DeviceProfileCallback.collect(c
 
 Metadata collection is controlled by the callback’s `metadata` setting plus the supplied `DeviceProfileConfig`. Custom `collectors` replace the default collector list when that is intentional; do not add unrelated collectors just to sample every capability.
 
-Location requires an explicit consent flow. Supply a meaningful `NSLocationWhenInUseUsageDescription` in the target’s generated Info build settings; the SDK asks for **When In Use** authorization. `NSLocationAlwaysAndWhenInUseUsageDescription` is only for an application that actually requests background/always authorization, which the normal device-profile collection path does not automatically obtain. Do not tell users a location was collected when permission was denied or unavailable.
+Location requires an explicit consent flow, and the Info keys present decide which prompt the SDK shows. When permission is undetermined, `LocationManager` calls `requestAlwaysAuthorization()` if `NSLocationAlwaysAndWhenInUseUsageDescription` exists, and falls back to When In Use authorization only when that key is absent and `NSLocationWhenInUseUsageDescription` exists. With neither key, collection fails. Supply a meaningful `NSLocationWhenInUseUsageDescription` in the target’s generated Info build settings and add the Always key only when the application genuinely needs always authorization: adding it turns the device-profile prompt into an Always request. Do not tell users a location was collected when permission was denied or unavailable.
 
 ```swift
 import PingDeviceProfile

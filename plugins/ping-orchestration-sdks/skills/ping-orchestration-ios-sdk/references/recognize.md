@@ -61,14 +61,22 @@ Get the key first (section 2.1). Close Xcode, then run these in a normal Termina
 swift package-registry set --global --scope keyless https://swift.cloudsmith.io/keyless/partners/
 
 # Then ONE of these:
-swift package-registry login https://swift.cloudsmith.io/keyless/partners/ --token-file <path-to-a-file-holding-only-your-key>
+
+# A) Token file (preferred). Paste the key at the silent prompt so it never reaches shell history:
+token_file=$(mktemp)    # created owner-only (mode 0600)
+printf 'API key: '; read -rs key; printf '\n'
+printf '%s' "$key" > "$token_file"; unset key
+swift package-registry login https://swift.cloudsmith.io/keyless/partners/ --token-file "$token_file"
+rm -f "$token_file"
+
+# B) Inline token (the key is recorded in shell history):
 swift package-registry login https://swift.cloudsmith.io/keyless/partners/ --token <your-api-key>
 ```
 
 - `--global` is required. Without it the mapping is project-local and Xcode never reads it (some published instructions omit it).
 - The key is stored in the macOS Keychain, not in a project file. Never commit it.
 - Do not use a `.netrc` entry on macOS: SwiftPM there consults only the Keychain.
-- Prefer `--token-file`: it keeps the key out of shell history. Create the file with no trailing newline (`printf '%s' '<your-api-key>' > key.txt`), and delete it after logging in. The `--token` form is the one the Ping documentation shows.
+- Prefer `--token-file`: it keeps the key out of shell history, provided the file is created without typing the key into a command. The block above reads it from a silent prompt, writes it with no trailing newline to an owner-only (`mktemp`, mode 0600) file, and deletes the file after logging in. The `--token` form is the one the Ping documentation shows.
 - If `--token` is rejected, the key may be a Cloudsmith user API key rather than an entitlement token; those authenticate with the account name, so try `--username <cloudsmith-account> --password <your-api-key>`.
 - Reopen Xcode afterwards.
 
@@ -104,7 +112,7 @@ Both nodes send one `PingOneRecognizeCallback` whose `operationType` is `ENROLL`
 
 When `recognize = true`:
 
-1. **Views** — copy `assets/callbacks/RecognizeEnrollCallbackView.swift.template` and `RecognizeAuthenticateCallbackView.swift.template` as they are (no placeholders).
+1. **Views** — copy [assets/callbacks/RecognizeEnrollCallbackView.swift.template](../assets/callbacks/RecognizeEnrollCallbackView.swift.template) and `RecognizeAuthenticateCallbackView.swift.template` as they are (no placeholders).
 2. **`ContinueNodeView`** — add to the three placeholders in `ContinueNodeView.swift.journey.template`, after the tier's own entries:
 
    ```swift
@@ -121,8 +129,8 @@ When `recognize = true`:
    case let recognizeAuthenticateCallback as PingOneRecognizeAuthenticateCallback:
        RecognizeAuthenticateCallbackView(callback: recognizeAuthenticateCallback, onNext: onNext)
    ```
-3. **SPM** — add `PingRecognize` to the product list in Step C of `assets/project-scaffolding.md`, on top of the tier's products.
-4. **Camera permission** — add `INFOPLIST_KEY_NSCameraUsageDescription = <reason shown to the user>` next to the Face ID key (Step D and the Ruby fallback in `assets/project-scaffolding.md`).
+3. **SPM** — add `PingRecognize` to the product list in Step C of [assets/project-scaffolding.md](../assets/project-scaffolding.md), on top of the tier's products.
+4. **Camera permission** — add `INFOPLIST_KEY_NSCameraUsageDescription = <reason shown to the user>` next to the Face ID key (Step D and the Ruby fallback in [assets/project-scaffolding.md](../assets/project-scaffolding.md)).
 5. **Resolve and build.** If resolution fails, use the Troubleshooting table.
 
 For an existing app (option B), or when there is no `output-path` (inline output), do not edit a project: print items 3 and 4 as a short "Project setup" note after the generated files.
@@ -181,4 +189,4 @@ Some published examples read `error.code` straight off the failure value, which 
 | Camera never opens, or the app crashes on launch | `NSCameraUsageDescription` missing, no active view controller, or not on the main actor | Add the key; start the ceremony from the main actor |
 | `"operationType" is required` | Journey node misconfigured | Check the PingOne Recognize node in AIC |
 | Journey fails after a successful scan | Result submitted twice | Remove manual `input()` calls |
-| `swift package resolve` fails with `safe.bareRepository` | Git environment variables injected by the harness | See `references/common-pitfalls.md` |
+| `swift package resolve` fails with `safe.bareRepository` | Git environment variables injected by the harness | See [references/common-pitfalls.md](common-pitfalls.md) |

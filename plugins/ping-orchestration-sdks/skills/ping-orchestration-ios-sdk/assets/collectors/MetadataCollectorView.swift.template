@@ -1,5 +1,8 @@
 /*
  * MetadataCollectorView.swift — DaVinci Standard tier
+ *
+ * Self-advancing: the generic Next would submit with no result, so this view supplies its own
+ * action. It never fabricates a result; the only way forward is an explicit error outcome.
  */
 
 import SwiftUI
@@ -7,6 +10,7 @@ import PingDavinci
 
 struct MetadataCollectorView: View {
     let collector: MetadataCollector
+    let onNext: () -> Void
 
     private var prettyMetadata: String {
         guard let data = try? JSONSerialization.data(
@@ -29,9 +33,19 @@ struct MetadataCollectorView: View {
             }
             .frame(maxHeight: 240)
 
-            Text("This connector requires an app-specific on-device SDK integration. No result has been produced and this form cannot advance until the integration supplies the connector's actual result or error.")
+            Text("This connector requires an app-specific on-device SDK integration, and this app has none. No result has been produced.")
                 .font(.caption)
                 .foregroundColor(.secondary)
+
+            // Reports the missing integration to the connector's client-error branch.
+            Button("Continue without the integration") {
+                collector.setError(
+                    code: "SDK_INTEGRATION_UNAVAILABLE",
+                    message: "The app has no on-device SDK integration for this connector."
+                )
+                onNext()
+            }
+            .buttonStyle(PingPrimaryButtonStyle())
         }
     }
 }

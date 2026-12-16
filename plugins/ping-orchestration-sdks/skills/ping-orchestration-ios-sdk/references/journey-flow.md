@@ -1,6 +1,6 @@
 # Journey Authentication Flow
 
-The complete implementations are `assets/JourneyLoginViewModel.swift.template` and `assets/ContentView.swift.journey.template`.
+The complete implementations are [assets/JourneyLoginViewModel.swift.template](../assets/JourneyLoginViewModel.swift.template) and [assets/ContentView.swift.journey.template](../assets/ContentView.swift.journey.template).
 
 ## ViewModel pattern
 

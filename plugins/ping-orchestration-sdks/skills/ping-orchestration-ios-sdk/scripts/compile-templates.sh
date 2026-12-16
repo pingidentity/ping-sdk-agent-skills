@@ -4,7 +4,7 @@ set -uo pipefail
 
 usage() {
     printf 'Usage: %s [--skill <dir>]\n' "$0" >&2
-    printf 'Requires PING_SDK_SRC to point at a ping-ios-sdk 2.3.0 checkout.\n' >&2
+    printf 'Requires PING_SDK_SRC to point at a ping-ios-sdk checkout of the sdkVersion in assets/sdk-capabilities.json.\n' >&2
 }
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

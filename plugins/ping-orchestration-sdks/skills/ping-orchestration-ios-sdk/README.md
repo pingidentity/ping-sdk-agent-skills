@@ -74,7 +74,7 @@ If you provide a Journey export JSON, the skill determines the correct tier auto
 
 ### PingOne Recognize add-on (Journey only)
 
-Face-biometric enrollment and authentication is **not** a tier. For Journey apps the wizard asks whether you want it, separately from the tiers. If you say yes it asks you to set up the **Registry credential** — the key that lets Swift Package Manager download the Keyless SDK from a private Cloudsmith registry — or to confirm it is already in place, before it continues. The skill never asks for or stores that key. It then adds the `PingRecognize` product, the two Recognize callback views, and the camera permission. Setup, troubleshooting, and error handling are in `references/recognize.md`.
+Face-biometric enrollment and authentication is **not** a tier. For Journey apps the wizard asks whether you want it, separately from the tiers. If you say yes it asks you to set up the **Registry credential** — the key that lets Swift Package Manager download the Keyless SDK from a private Cloudsmith registry — or to confirm it is already in place, before it continues. The skill never asks for or stores that key. It then adds the `PingRecognize` product, the two Recognize callback views, and the camera permission. Setup, troubleshooting, and error handling are in [references/recognize.md](references/recognize.md).
 
 ---
 
@@ -125,16 +125,16 @@ The skill loads these on demand — they are not in context by default:
 
 | File | Contents |
 |---|---|
-| `assets/project-scaffolding.md` | Step-by-step Xcode project creation (Steps 0–G) |
-| `references/journey-callbacks.md` | Complete SwiftUI implementations for all Journey callbacks |
-| `references/davinci-collectors.md` | Collector behavior, registration, validation, timeout recovery, session lifecycle; views live in `assets/` |
-| `references/oidc-web-reference.md` | `AppOidc` singleton, `OidcWebClientConfig` API, `BrowserType` trade-offs, `OidcLoginViewModel` |
-| `assets/Theme.swift.template` | Ping Identity branding — color tokens, button styles, header, text fields |
-| `references/advanced-patterns.md` | `ConfigurationManager` for multi-flow apps, Keychain storage customisation |
-| `references/mfa-and-migration.md` | FRAuthenticator OATH/Push migration, PingOne MFA, OATH, Push, native external providers |
-| `references/device-management.md` | Device Client, identifiers, tamper detection, Device Profile privacy |
-| `references/fido-advanced.md` | Journey passkey Conditional UI, user-ID encoding, device approval |
-| `references/recognize.md` | PingOne Recognize add-on: question gate, Registry credential setup, generation steps, errors, troubleshooting |
+| [assets/project-scaffolding.md](assets/project-scaffolding.md) | Step-by-step Xcode project creation (Steps 0–G) |
+| [references/journey-callbacks.md](references/journey-callbacks.md) | Complete SwiftUI implementations for all Journey callbacks |
+| [references/davinci-collectors.md](references/davinci-collectors.md) | Collector behavior, registration, validation, timeout recovery, session lifecycle; views live in `assets/` |
+| [references/oidc-web-reference.md](references/oidc-web-reference.md) | `AppOidc` singleton, `OidcWebClientConfig` API, `BrowserType` trade-offs, `OidcLoginViewModel` |
+| [assets/Theme.swift.template](assets/Theme.swift.template) | Ping Identity branding — color tokens, button styles, header, text fields |
+| [references/advanced-patterns.md](references/advanced-patterns.md) | `ConfigurationManager` for multi-flow apps, Keychain storage customisation |
+| [references/mfa-and-migration.md](references/mfa-and-migration.md) | FRAuthenticator OATH/Push migration, PingOne MFA, OATH, Push, native external providers |
+| [references/device-management.md](references/device-management.md) | Device Client, identifiers, tamper detection, Device Profile privacy |
+| [references/fido-advanced.md](references/fido-advanced.md) | Journey passkey Conditional UI, user-ID encoding, device approval |
+| [references/recognize.md](references/recognize.md) | PingOne Recognize add-on: question gate, Registry credential setup, generation steps, errors, troubleshooting |
 | `assets/callbacks/Recognize{Enroll,Authenticate}CallbackView.swift.template` | Self-advancing views for the Recognize add-on |
 
 ---
